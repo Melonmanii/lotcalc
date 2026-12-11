@@ -1,4 +1,4 @@
-const CACHE = 'lotcalc-v3';
+const CACHE = 'lotcalc-v4';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './lib/lightweight-charts.standalone.production.js'];
 
 self.addEventListener('install', e => {

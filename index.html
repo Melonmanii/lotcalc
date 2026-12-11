@@ -94,7 +94,7 @@
   h2 { font-size: 15px; margin: 4px 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
   .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
     background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 99px; font-weight: 600; opacity: 0;
-    transition: .25s; pointer-events: none; z-index: 20; }
+    transition: .25s; pointer-events: none; z-index: 20; white-space: nowrap; }
   .toast.show { opacity: 1; transform: translateX(-50%); }
   .chips.tight { margin-top: 8px; }
   .chips.tight .chip { padding: 6px 12px; }
@@ -120,6 +120,8 @@
     border-radius: 10px; padding: 10px 12px; font-size: 14px; display: none; }
   .partial.show { display: block; }
   .partial .ph { display: flex; justify-content: space-between; color: var(--warn); font-weight: 700; margin-bottom: 4px; }
+  .partial .tpbox { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(245,185,66,.35); }
+  .partial .ph.tp { color: var(--buy); }
   .partial .pp { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
 </style>
 </head>
@@ -183,6 +185,7 @@
       <button class="chip" id="candleBtn">🕯 Kerzen</button>
       <span id="tfChips" style="display:flex;gap:6px"></span>
       <span class="sp"></span>
+      <button class="chip" id="lockBtn" aria-label="Linien sperren">🔓</button>
       <button class="chip" id="reloadBtn" aria-label="Neu laden">↻</button>
     </div>
     <div id="chartWrap">
@@ -300,6 +303,7 @@
       <div class="chips" id="favEdit" style="flex-wrap:wrap"></div>
     </div>
     <div class="small" style="text-align:center;margin-top:20px">Kontowährung: USD · Lot-Rundung: kaufmännisch</div>
+    <div class="small" style="text-align:center;margin-top:8px">Charts: <a href="https://www.tradingview.com/" target="_blank" rel="noopener" style="color:var(--muted)">TradingView Lightweight Charts™</a> · Kursdaten: Twelve Data</div>
   </div>
 </div>
 
@@ -481,15 +485,24 @@
     let pLots = +(Math.round(lots * S.partialPct / 100 / I.step + 1e-9) * I.step).toFixed(dec);
     const rest = +(lots - pLots).toFixed(dec);
     const pBox = $('partial');
+    let tpHtml = '';
+    if (tpOk) {
+      const full = (Math.abs(tp - entry) - spreadPx) * I.contract * quoteToUsd(S.sym, I, tp) * lots - comm * lots;
+      tpHtml = `<div class="tpbox"><div class="ph tp"><span>Take Profit · ${rr.replace('1 : ', '')}R</span><span>${fmt(Math.abs(tp - entry) / I.pip, 1)} Pips</span></div>
+        <div class="pp">${fmt(tp, I.digits)}</div>
+        <div>Ganze Position: <span class="pos">+${usd(full)}</span></div></div>`;
+    } else {
+      tpHtml = `<div class="tpbox"><div class="ph tp"><span>Take Profit</span></div><div class="small">Noch kein TP gesetzt – Feld ausfüllen oder 1R/2R/3R antippen.</div></div>`;
+    }
     if (pLots < I.min || rest < I.min) {
       pBox.innerHTML = `<div class="ph"><span>Teilschließung bei ${fmt(R, R % 1 ? 1 : 0)}R</span><span>${fmt(rPrice, I.digits)}</span></div>
-        Mit ${fmt(lots, dec)} Lot ist kein ${S.partialPct}%-Teilverkauf möglich (Mindestgröße ${fmt(I.min, dec)} Lot).`;
+        Mit ${fmt(lots, dec)} Lot ist kein ${S.partialPct}%-Teilverkauf möglich (Mindestgröße ${fmt(I.min, dec)} Lot).` + tpHtml;
     } else {
       const pProfit = (slDist * R - spreadPx) * I.contract * quoteToUsd(S.sym, I, rPrice) * pLots - comm * pLots;
       pBox.innerHTML = `<div class="ph"><span>Teilschließung bei ${fmt(R, R % 1 ? 1 : 0)}R</span><span>${S.partialPct} %</span></div>
         <div class="pp">${fmt(rPrice, I.digits)}</div>
         <div>${fmt(pLots, dec)} Lot schließen → <span class="pos">+${usd(pProfit)}</span> gesichert</div>
-        <div class="small">Rest ${fmt(rest, dec)} Lot laufen lassen · SL auf Break-even ${fmt(entry, I.digits)}</div>`;
+        <div class="small">Rest ${fmt(rest, dec)} Lot laufen lassen · SL auf Break-even ${fmt(entry, I.digits)}</div>` + tpHtml;
       last_partial = { rPrice, pLots: fmt(pLots, dec), pProfit };
     }
     pBox.className = 'partial show';
@@ -728,8 +741,10 @@
       tag(8, y, text, c);
       // Griff
       const gx = plotW - 34;
+      if (!S.locked) {
       ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(gx - 14, y - 9, 28, 18, 9); ctx.fill();
       ctx.fillStyle = '#000'; for (const dx of [-5, 0, 5]) { ctx.beginPath(); ctx.arc(gx + dx, y, 1.6, 0, 7); ctx.fill(); }
+      }
       tag(plotW + 2, y, L[k].toFixed(I.digits), c, true);
     }
     updateBar();
@@ -753,6 +768,7 @@
 
   cv.addEventListener('pointerdown', e => {
     if (!view) return;
+    if (S.locked) return;
     const k = pickLine(evY(e));
     if (!k) return;
     drag = k; selected = k; cv.setPointerCapture(e.pointerId); e.preventDefault(); drawChart(false);
@@ -820,6 +836,12 @@
     if (!S.tdKey) { toast('Erst API-Schlüssel in ⚙️ eintragen'); $('openSet').click(); setTimeout(() => $('sTdKey').scrollIntoView({ block: 'center' }), 50); return; }
     S.candles = !S.candles; save(); renderTf(); applyMode(); if (S.candles) loadCandles();
   };
+  function renderLock() {
+    $('lockBtn').textContent = S.locked ? '🔒 Linien' : '🔓';
+    $('lockBtn').classList.toggle('on', !!S.locked);
+  }
+  $('lockBtn').onclick = () => { S.locked = !S.locked; save(); renderLock(); drawChart(false); toast(S.locked ? 'Linien gesperrt – Chart frei bewegen' : 'Linien wieder ziehbar'); };
+  renderLock();
   $('reloadBtn').onclick = () => { delete candleCache[S.sym + '|' + S.tf]; loadCandles(); };
   $('sTdKey').value = S.tdKey || '';
   $('sTdKey').addEventListener('change', () => { S.tdKey = $('sTdKey').value.trim(); save(); candleCache = {}; renderTf(); if (S.tdKey) loadCandles(); else applyMode(); });
@@ -829,7 +851,7 @@
     const LW = window.LightweightCharts, el = $('lwc');
     lwChart = LW.createChart(el, {
       autoSize: true,
-      layout: { background: { type: 'solid', color: '#000000' }, textColor: '#7d8792', fontSize: 11, attributionLogo: true },
+      layout: { background: { type: 'solid', color: '#000000' }, textColor: '#7d8792', fontSize: 11, attributionLogo: false },
       grid: { vertLines: { color: '#10151a' }, horzLines: { color: '#10151a' } },
       rightPriceScale: { borderColor: '#1e252c', scaleMargins: { top: 0.08, bottom: 0.08 } },
       timeScale: { borderColor: '#1e252c', timeVisible: true, secondsVisible: false, rightOffset: 8 },
@@ -855,6 +877,7 @@
     const relY = e => e.clientY - el.getBoundingClientRect().top;
     wrap.addEventListener('pointerdown', e => {
       if (!candleMode()) return;
+      if (S.locked || e.clientX - el.getBoundingClientRect().left > 72) return; // nur am Griff
       const k = hit(relY(e)); if (!k) return;
       lwDrag = k; selected = k; e.stopPropagation(); e.preventDefault(); wrap.setPointerCapture(e.pointerId);
       lwChart.applyOptions({ handleScroll: false, handleScale: false });
@@ -913,7 +936,7 @@
     const zone = (a, b, col) => { const ya = Y(a), yb = Y(b); if (ya == null || yb == null) return; c.fillStyle = col; c.fillRect(0, Math.min(ya, yb), pw, Math.abs(ya - yb)); };
     if (L.entry && L.sl) zone(L.entry, L.sl, 'rgba(242,102,139,.12)');
     if (L.entry && L.tp) zone(L.entry, L.tp, 'rgba(45,212,168,.10)');
-    for (const k of ['sl', 'tp', 'entry']) {
+    for (const k of S.locked ? [] : ['sl', 'tp', 'entry']) {
       if (!L[k]) continue; const y = Y(L[k]); if (y == null) continue;
       const gx = 34;
       c.fillStyle = COL[k]; c.beginPath(); c.roundRect(gx - 16, y - 10, 32, 20, 10); c.fill();
