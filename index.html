@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1419">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Lot Size Calculator</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #0f1419; --card: #182029; --card2: #1f2933; --line: #2a3541;
+    --text: #e6edf3; --muted: #8b98a5; --accent: #2dd4a8; --accent-ink: #062a21;
+    --buy: #2dd4a8; --sell: #f2668b; --warn: #f5b942; --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 12px 14px 40px; }
+  header { display: flex; align-items: center; gap: 8px; padding: 4px 0 12px; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: .2px; }
+  header h1 span { color: var(--accent); }
+  .iconbtn { background: var(--card); border: 1px solid var(--line); color: var(--text);
+    width: 42px; height: 42px; border-radius: 12px; font-size: 19px; cursor: pointer; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px; margin-bottom: 12px; }
+  label.lbl { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field { margin-bottom: 12px; }
+  .field:last-child { margin-bottom: 0; }
+  input, select { width: 100%; background: var(--card2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 10px; padding: 12px; font-size: 18px; font-variant-numeric: tabular-nums; outline: none; }
+  input:focus, select:focus { border-color: var(--accent); }
+  input.bad { border-color: var(--sell); }
+  select { appearance: none; font-weight: 600;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 20px) 52%, calc(100% - 14px) 52%; background-size: 6px 6px; background-repeat: no-repeat; }
+  .prefix { position: relative; }
+  .prefix span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 18px; }
+  .prefix input { padding-left: 30px; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; margin-top: 10px; scrollbar-width: none; }
+  .chip { flex: none; background: var(--card2); border: 1px solid var(--line); color: var(--text);
+    padding: 7px 12px; border-radius: 999px; font-size: 14px; cursor: pointer; }
+  .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .conv { display: none; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+  .conv.show { display: grid; }
+  .small { font-size: 12px; color: var(--muted); }
+  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .switch { position: relative; width: 50px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch i { position: absolute; inset: 0; background: var(--card2); border: 1px solid var(--line); border-radius: 99px; transition: .2s; }
+  .switch i::after { content: ""; position: absolute; width: 22px; height: 22px; left: 3px; top: 3px; border-radius: 50%; background: var(--muted); transition: .2s; }
+  .switch input:checked + i { background: var(--accent); border-color: var(--accent); }
+  .switch input:checked + i::after { transform: translateX(20px); background: var(--accent-ink); }
+
+  .result { background: linear-gradient(160deg, #19302b, var(--card) 60%); }
+  .result.sell { background: linear-gradient(160deg, #35202a, var(--card) 60%); }
+  .lotline { display: flex; align-items: center; gap: 12px; }
+  .lot { font-size: 52px; font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+  .lot small { font-size: 18px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+  .copy { margin-left: auto; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 12px;
+    padding: 12px 16px; font-weight: 700; font-size: 15px; cursor: pointer; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 99px;
+    margin-bottom: 10px; letter-spacing: .5px; background: var(--card2); color: var(--muted); }
+  .badge.buy { background: rgba(45,212,168,.15); color: var(--buy); }
+  .badge.sell { background: rgba(242,102,139,.15); color: var(--sell); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+  .stat { background: rgba(0,0,0,.18); border-radius: 10px; padding: 9px 11px; }
+  .stat b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .stat > span { font-size: 12px; color: var(--muted); }
+  .pos { color: var(--buy); } .neg { color: var(--sell); }
+  .msg { margin-top: 12px; font-size: 14px; padding: 9px 11px; border-radius: 10px; display: none; }
+  .msg.show { display: block; }
+  .msg.warn { background: rgba(245,185,66,.12); color: var(--warn); }
+  .msg.err { background: rgba(242,102,139,.12); color: var(--sell); }
+  .actions { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+  .btn { background: var(--card); border: 1px solid var(--line); color: var(--text); border-radius: 12px;
+    padding: 14px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn:disabled { opacity: .4; }
+
+  .sheet { position: fixed; inset: 0; background: var(--bg); z-index: 10; overflow-y: auto; display: none; }
+  .sheet.open { display: block; }
+  .hist-item { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; cursor: pointer; }
+  .hist-item .top { font-weight: 650; }
+  .hist-item .det { font-size: 13px; color: var(--muted); grid-column: 1; }
+  .hist-item .lots { grid-row: 1 / span 2; grid-column: 2; font-size: 22px; font-weight: 750; text-align: right; }
+  .del { background: none; border: 0; color: var(--muted); font-size: 13px; padding: 4px 0 0; cursor: pointer; text-align: left; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+  h2 { font-size: 15px; margin: 4px 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
+  .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
+    background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 99px; font-weight: 600; opacity: 0;
+    transition: .25s; pointer-events: none; z-index: 20; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+<div class="wrap" id="main">
+  <header>
+    <h1>Lot<span>Calc</span></h1>
+    <button class="iconbtn" id="openHist" aria-label="Verlauf">🕘</button>
+    <button class="iconbtn" id="openSet" aria-label="Einstellungen">⚙️</button>
+  </header>
+
+  <div class="card">
+    <label class="lbl" for="sym">Instrument</label>
+    <select id="sym"></select>
+    <div class="chips" id="favs"></div>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label class="lbl" for="risk">Risiko pro Trade</label>
+      <div class="prefix"><span>$</span><input id="risk" inputmode="decimal" placeholder="50"></div>
+    </div>
+    <div class="row field">
+      <div>
+        <label class="lbl" for="entry">Entry (Stop/Limit)</label>
+        <input id="entry" inputmode="decimal" placeholder="1.08450">
+      </div>
+      <div>
+        <label class="lbl" for="sl">Stop Loss</label>
+        <input id="sl" inputmode="decimal" placeholder="1.08200">
+      </div>
+    </div>
+    <div class="field">
+      <label class="lbl" for="tp">Take Profit <span class="small">(optional)</span></label>
+      <input id="tp" inputmode="decimal" placeholder="—">
+    </div>
+    <div class="field conv" id="convRow">
+      <div>
+        <label class="lbl" for="conv" id="convLbl">Umrechnungskurs</label>
+        <input id="conv" inputmode="decimal">
+      </div>
+      <button class="btn" id="fetchRate" style="padding:12px 14px">↻ Live</button>
+      <div class="small" id="convInfo" style="grid-column:1/-1"></div>
+    </div>
+    <div class="field toggle">
+      <div>
+        <div>Spread &amp; Kommission einrechnen</div>
+        <div class="small" id="costInfo"></div>
+      </div>
+      <label class="switch"><input type="checkbox" id="costs"><i></i></label>
+    </div>
+  </div>
+
+  <div class="card result" id="resultCard">
+    <span class="badge" id="dir">Eingaben fehlen</span>
+    <div class="lotline">
+      <div class="lot" id="lot">–<small> Lot</small></div>
+      <button class="copy" id="copy">Kopieren</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><span>Stop-Abstand</span><b id="sPips">–</b></div>
+      <div class="stat"><span>Echtes Risiko</span><b id="sRisk">–</b></div>
+      <div class="stat"><span>Pip-Wert / Lot</span><b id="sPip">–</b></div>
+      <div class="stat"><span>Pip-Wert (deine Lots)</span><b id="sPipPos">–</b></div>
+      <div class="stat"><span>Gewinn bei TP</span><b id="sProfit">–</b></div>
+      <div class="stat"><span>CRV</span><b id="sRR">–</b></div>
+    </div>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <div class="actions">
+    <button class="btn primary" id="save">Im Verlauf speichern</button>
+    <button class="btn" id="reset">Leeren</button>
+  </div>
+</div>
+
+<!-- Verlauf -->
+<div class="sheet" id="histSheet">
+  <div class="wrap">
+    <header>
+      <h1>Verlauf</h1>
+      <button class="iconbtn" id="clearHist" aria-label="Alles löschen">🗑️</button>
+      <button class="iconbtn" data-close aria-label="Schließen">✕</button>
+    </header>
+    <div id="histList"></div>
+  </div>
+</div>
+
+<!-- Einstellungen -->
+<div class="sheet" id="setSheet">
+  <div class="wrap">
+    <header>
+      <h1>Einstellungen</h1>
+      <button class="iconbtn" data-close aria-label="Schließen">✕</button>
+    </header>
+    <h2>Instrument</h2>
+    <div class="card">
+      <div class="field">
+        <label class="lbl" for="setSym">Einstellungen für</label>
+        <select id="setSym"></select>
+      </div>
+      <div class="row field">
+        <div><label class="lbl" for="sContract">Kontraktgröße</label><input id="sContract" inputmode="decimal"></div>
+        <div><label class="lbl" for="sPipSize">Pip-Größe</label><input id="sPipSize" inputmode="decimal"></div>
+      </div>
+      <div class="row field">
+        <div><label class="lbl" for="sMin">Min. Lot</label><input id="sMin" inputmode="decimal"></div>
+        <div><label class="lbl" for="sStep">Lot-Schritt</label><input id="sStep" inputmode="decimal"></div>
+      </div>
+      <div class="row field">
+        <div><label class="lbl" for="sSpread">Spread (Pips)</label><input id="sSpread" inputmode="decimal"></div>
+        <div><label class="lbl" for="sComm">Kommission $ / Lot</label><input id="sComm" inputmode="decimal"></div>
+      </div>
+      <div class="small field">Kommission = Hin- und Rückweg zusammen (Round Turn). Kontraktgröße findest du in MT5 unter
+        Marktübersicht → Rechtsklick aufs Symbol → Spezifikation.</div>
+      <div class="row">
+        <button class="btn" id="applyForex">Spread/Kom. auf alle Forex</button>
+        <button class="btn" id="resetInst">Standard</button>
+      </div>
+    </div>
+    <h2>Schnellauswahl</h2>
+    <div class="card">
+      <div class="small" style="margin-bottom:8px">Tippe an, welche Instrumente oben als Chips erscheinen.</div>
+      <div class="chips" id="favEdit" style="flex-wrap:wrap"></div>
+    </div>
+    <div class="small" style="text-align:center;margin-top:20px">Kontowährung: USD · Lot-Rundung: kaufmännisch</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  // ---------- Instrumente ----------
+  const DEFAULTS = {
+    EURUSD: { g: 'Forex', contract: 100000, pip: 0.0001, quote: 'USD', digits: 5, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    GBPUSD: { g: 'Forex', contract: 100000, pip: 0.0001, quote: 'USD', digits: 5, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    AUDUSD: { g: 'Forex', contract: 100000, pip: 0.0001, quote: 'USD', digits: 5, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    NZDUSD: { g: 'Forex', contract: 100000, pip: 0.0001, quote: 'USD', digits: 5, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    USDJPY: { g: 'Forex', contract: 100000, pip: 0.01,   quote: 'JPY', digits: 3, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    USDCHF: { g: 'Forex', contract: 100000, pip: 0.0001, quote: 'CHF', digits: 5, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    USDCAD: { g: 'Forex', contract: 100000, pip: 0.0001, quote: 'CAD', digits: 5, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    EURGBP: { g: 'Forex', contract: 100000, pip: 0.0001, quote: 'GBP', digits: 5, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    EURJPY: { g: 'Forex', contract: 100000, pip: 0.01,   quote: 'JPY', digits: 3, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    GBPJPY: { g: 'Forex', contract: 100000, pip: 0.01,   quote: 'JPY', digits: 3, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    XAUUSD: { g: 'Metalle', contract: 100, pip: 0.1, quote: 'USD', digits: 2, min: 0.01, step: 0.01, spread: 0, comm: 0 },
+    GER40:  { g: 'Indizes', contract: 1, pip: 1, quote: 'EUR', digits: 1, min: 0.1, step: 0.1, spread: 0, comm: 0 },
+    NAS100: { g: 'Indizes', contract: 1, pip: 1, quote: 'USD', digits: 1, min: 0.1, step: 0.1, spread: 0, comm: 0 },
+    US30:   { g: 'Indizes', contract: 1, pip: 1, quote: 'USD', digits: 1, min: 0.1, step: 0.1, spread: 0, comm: 0 },
+    US500:  { g: 'Indizes', contract: 1, pip: 1, quote: 'USD', digits: 2, min: 0.1, step: 0.1, spread: 0, comm: 0 },
+  };
+  // Wie man den Kurs der Quote-Währung kennt (für Cross-Paare / GER40)
+  const RATE_PAIR = { EUR: ['EURUSD', false], GBP: ['GBPUSD', false], JPY: ['USDJPY', true], CHF: ['USDCHF', true], CAD: ['USDCAD', true] };
+  const RATE_DEFAULT = { EUR: 1.08, GBP: 1.27, JPY: 150, CHF: 0.88, CAD: 1.38 };
+
+  // ---------- Speicher ----------
+  const KEY = 'lotcalc.v1';
+  const blank = { sym: 'EURUSD', risk: '', entry: '', sl: '', tp: '', costs: false, inst: {}, rates: {}, ratesAt: 0,
+    favs: ['EURUSD', 'GBPUSD', 'XAUUSD', 'USDJPY', 'GER40', 'NAS100'], hist: [] };
+  let S;
+  try { S = Object.assign({}, blank, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = { ...blank }; }
+  const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+  const inst = sym => Object.assign({}, DEFAULTS[sym], S.inst[sym] || {});
+  const rateOf = ccy => S.rates[ccy] ?? RATE_DEFAULT[ccy];
+
+  // ---------- Helfer ----------
+  const $ = id => document.getElementById(id);
+  const num = v => { if (v == null) return NaN; const s = String(v).trim().replace(/\s/g, '').replace(',', '.'); return s === '' ? NaN : Number(s); };
+  const usd = v => (v < 0 ? '-' : '') + '$' + Math.abs(v).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmt = (v, d) => v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const stepDecimals = step => Math.max(0, (String(step).split('.')[1] || '').length);
+  const toast = t => { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 1600); };
+
+  // Faktor: 1 Einheit Quote-Währung -> USD, bei Kurs `price` des Instruments selbst
+  function quoteToUsd(sym, I, price) {
+    if (I.quote === 'USD') return 1;
+    if (sym.startsWith('USD')) return 1 / price;           // USDJPY, USDCHF, USDCAD
+    const [, inverse] = RATE_PAIR[I.quote];
+    const r = rateOf(I.quote);
+    return inverse ? 1 / r : r;
+  }
+  const needsConv = (sym, I) => I.quote !== 'USD' && !sym.startsWith('USD');
+
+  // ---------- UI Aufbau ----------
+  function buildSelect(sel) {
+    sel.innerHTML = '';
+    const groups = {};
+    for (const [k, v] of Object.entries(DEFAULTS)) (groups[v.g] ||= []).push(k);
+    for (const [g, list] of Object.entries(groups)) {
+      const og = document.createElement('optgroup'); og.label = g;
+      for (const k of list) { const o = document.createElement('option'); o.value = o.textContent = k; og.appendChild(o); }
+      sel.appendChild(og);
+    }
+  }
+  buildSelect($('sym')); buildSelect($('setSym'));
+
+  function renderFavs() {
+    $('favs').innerHTML = '';
+    for (const f of S.favs) {
+      const b = document.createElement('button'); b.className = 'chip' + (f === S.sym ? ' on' : ''); b.textContent = f;
+      b.onclick = () => selectSym(f); $('favs').appendChild(b);
+    }
+    $('favEdit').innerHTML = '';
+    for (const k of Object.keys(DEFAULTS)) {
+      const b = document.createElement('button'); b.className = 'chip' + (S.favs.includes(k) ? ' on' : ''); b.textContent = k;
+      b.onclick = () => { S.favs = S.favs.includes(k) ? S.favs.filter(x => x !== k) : [...S.favs, k]; save(); renderFavs(); };
+      $('favEdit').appendChild(b);
+    }
+  }
+
+  function selectSym(sym, keepPrices) {
+    if (sym !== S.sym && !keepPrices) { S.entry = S.sl = S.tp = ''; ['entry', 'sl', 'tp'].forEach(id => $(id).value = ''); }
+    S.sym = sym; $('sym').value = sym; save(); renderFavs(); refreshSymUI(); calc();
+  }
+
+  function refreshSymUI() {
+    const I = inst(S.sym);
+    const ex = { 5: ['1.08450', '1.08200', '1.08950'], 3: ['155.320', '154.900', '156.200'], 2: ['2650.50', '2640.00', '2675.00'], 1: ['19850.0', '19800.0', '19950.0'] }[I.digits] || ['', '', ''];
+    if (S.sym === 'USDCHF') ex.splice(0, 3, '0.88450', '0.88200', '0.88950');
+    if (S.sym === 'USDCAD') ex.splice(0, 3, '1.38450', '1.38200', '1.38950');
+    $('entry').placeholder = ex[0]; $('sl').placeholder = ex[1]; $('tp').placeholder = ex[2] + ' (optional)';
+    const nc = needsConv(S.sym, I);
+    $('convRow').classList.toggle('show', nc);
+    if (nc) {
+      const [pair] = RATE_PAIR[I.quote];
+      $('convLbl').textContent = pair + '-Kurs (zur Umrechnung in $)';
+      $('conv').value = rateOf(I.quote);
+      $('convInfo').textContent = S.ratesAt ? 'Live-Kurse vom ' + new Date(S.ratesAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ' (EZB, ca. täglich)' : 'Standardwert – tippe ↻ Live oder trag den aktuellen Kurs ein.';
+    }
+    $('costInfo').textContent = `Spread ${fmt(I.spread, 1)} Pips · Kom. ${usd(I.comm)}/Lot · in ⚙️ änderbar`;
+  }
+
+  // ---------- Rechnen ----------
+  let last = null;
+  function calc() {
+    const I = inst(S.sym);
+    const risk = num($('risk').value), entry = num($('entry').value), sl = num($('sl').value), tp = num($('tp').value);
+    const msg = $('msg'); msg.className = 'msg'; msg.textContent = '';
+    const card = $('resultCard'); card.classList.remove('sell');
+    const dirEl = $('dir'); dirEl.className = 'badge';
+    ['risk', 'entry', 'sl', 'tp'].forEach(id => $(id).classList.remove('bad'));
+    const out = (o = {}) => {
+      $('lot').innerHTML = (o.lot ?? '–') + '<small> Lot</small>';
+      $('sPips').textContent = o.pips ?? '–'; $('sRisk').textContent = o.risk ?? '–';
+      $('sPip').textContent = o.pip ?? '–'; $('sPipPos').textContent = o.pipPos ?? '–';
+      $('sProfit').innerHTML = o.profit ?? '–'; $('sRR').textContent = o.rr ?? '–';
+      $('copy').disabled = $('save').disabled = !o.ok;
+    };
+    const fail = (text, ids = []) => { last = null; out(); dirEl.textContent = 'Eingaben fehlen';
+      if (text) { msg.textContent = text; msg.className = 'msg show err'; } ids.forEach(id => $(id).classList.add('bad')); };
+
+    if (!(risk > 0) || !(entry > 0) || !(sl > 0)) return fail('', [!(risk > 0) && $('risk').value ? 'risk' : null, !(entry > 0) && $('entry').value ? 'entry' : null, !(sl > 0) && $('sl').value ? 'sl' : null].filter(Boolean));
+    if (entry === sl) return fail('Entry und Stop Loss sind gleich.', ['sl']);
+
+    const buy = sl < entry;
+    dirEl.textContent = buy ? '▲ LONG · Buy Stop / Buy Limit' : '▼ SHORT · Sell Stop / Sell Limit';
+    dirEl.classList.add(buy ? 'buy' : 'sell'); if (!buy) card.classList.add('sell');
+
+    const slDist = Math.abs(entry - sl);
+    const useCosts = $('costs').checked;
+    const spreadPx = useCosts ? I.spread * I.pip : 0;
+    const comm = useCosts ? I.comm : 0;
+    const convSL = quoteToUsd(S.sym, I, sl);
+    if (!(convSL > 0)) return fail('Umrechnungskurs fehlt.', ['conv']);
+    const lossPerLot = (slDist + spreadPx) * I.contract * convSL + comm;
+    const raw = risk / lossPerLot;
+    const dec = stepDecimals(I.step);
+    let lots = Math.round(raw / I.step + 1e-9) * I.step;
+    lots = +lots.toFixed(dec);
+
+    const warns = [];
+    if (lots < I.min) {
+      lots = I.min;
+      warns.push(`Dein Risiko reicht nicht für die Mindestgröße. Mit ${fmt(I.min, dec)} Lot riskierst du ${usd(lots * lossPerLot)} – Stop enger setzen oder Risiko erhöhen.`);
+    }
+    const realRisk = lots * lossPerLot;
+    if (realRisk > risk * 1.0001 && !warns.length) warns.push(`Durch die Rundung liegt das Risiko ${usd(realRisk - risk)} über deinem Wunschbetrag.`);
+
+    const pips = slDist / I.pip;
+    const pipValLot = I.pip * I.contract * convSL;
+    let profit = '–', rr = '–', tpOk = false;
+    if ($('tp').value.trim()) {
+      if (!(tp > 0) || (buy ? tp <= entry : tp >= entry)) {
+        $('tp').classList.add('bad'); warns.push(buy ? 'TP muss bei Long über dem Entry liegen.' : 'TP muss bei Short unter dem Entry liegen.');
+      } else {
+        tpOk = true;
+        const tpDist = Math.abs(tp - entry);
+        const p = (tpDist - spreadPx) * I.contract * quoteToUsd(S.sym, I, tp) * lots - comm * lots;
+        profit = `<span class="pos">${usd(p)}</span>`;
+        rr = '1 : ' + fmt(p / realRisk, 2);
+      }
+    }
+    const pipLabel = I.g === 'Forex' ? 'Pips' : (I.pip === 1 ? 'Punkte' : 'Pips');
+    out({
+      ok: true, lot: fmt(lots, dec), pips: fmt(pips, 1) + ' ' + pipLabel, risk: usd(realRisk),
+      pip: usd(pipValLot), pipPos: usd(pipValLot * lots), profit, rr,
+    });
+    if (warns.length) { msg.textContent = warns.join(' '); msg.className = 'msg show warn'; }
+    last = { t: Date.now(), sym: S.sym, buy, entry, sl, tp: tpOk ? tp : null, lots: fmt(lots, dec), lotsNum: lots, risk: realRisk, pips, rr: tpOk ? rr : null, digits: I.digits };
+  }
+
+  // ---------- Events ----------
+  for (const id of ['risk', 'entry', 'sl', 'tp']) {
+    $(id).value = S[id] ?? '';
+    $(id).addEventListener('input', () => { S[id] = $(id).value; save(); calc(); });
+  }
+  $('costs').checked = !!S.costs;
+  $('costs').onchange = () => { S.costs = $('costs').checked; save(); calc(); };
+  $('sym').onchange = e => selectSym(e.target.value);
+  $('conv').addEventListener('input', () => {
+    const I = inst(S.sym), v = num($('conv').value);
+    if (v > 0) { S.rates[I.quote] = v; save(); }
+    calc();
+  });
+
+  async function fetchRates(silent) {
+    const urls = ['https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR,GBP,JPY,CHF,CAD',
+                  'https://api.frankfurter.app/latest?from=USD&to=EUR,GBP,JPY,CHF,CAD'];
+    for (const u of urls) {
+      try {
+        const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) continue;
+        const j = await r.json(); const R = j.rates; if (!R) continue;
+        S.rates = { EUR: +(1 / R.EUR).toFixed(5), GBP: +(1 / R.GBP).toFixed(5), JPY: +R.JPY.toFixed(3), CHF: +R.CHF.toFixed(5), CAD: +R.CAD.toFixed(5) };
+        S.ratesAt = Date.now(); save(); refreshSymUI(); calc(); if (!silent) toast('Kurse aktualisiert'); return;
+      } catch {}
+    }
+    if (!silent) toast('Keine Verbindung – Kurs bitte manuell eintragen');
+  }
+  $('fetchRate').onclick = () => fetchRates(false);
+
+  $('copy').onclick = async () => {
+    if (!last) return;
+    const txt = String(last.lotsNum);
+    try { await navigator.clipboard.writeText(txt); }
+    catch { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    toast(txt + ' Lot kopiert');
+  };
+
+  $('save').onclick = () => {
+    if (!last) return;
+    S.hist.unshift({ ...last, t: Date.now() }); S.hist = S.hist.slice(0, 200); save(); toast('Gespeichert');
+  };
+  $('reset').onclick = () => { ['entry', 'sl', 'tp'].forEach(id => { $(id).value = ''; S[id] = ''; }); save(); calc(); $('entry').focus(); };
+
+  // Sheets
+  const open = id => { $(id).classList.add('open'); document.body.style.overflow = 'hidden'; history.pushState({ sheet: id }, ''); };
+  const closeAll = () => { document.querySelectorAll('.sheet').forEach(s => s.classList.remove('open')); document.body.style.overflow = ''; };
+  window.addEventListener('popstate', closeAll); // Android-Zurück-Taste schließt das Fenster
+  document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => history.back());
+  $('openHist').onclick = () => { renderHist(); open('histSheet'); };
+  $('openSet').onclick = () => { $('setSym').value = S.sym; loadInstForm(); open('setSheet'); };
+
+  function renderHist() {
+    const L = $('histList'); L.innerHTML = '';
+    if (!S.hist.length) { L.innerHTML = '<div class="empty">Noch keine Trades gespeichert.</div>'; return; }
+    S.hist.forEach((h, i) => {
+      const d = new Date(h.t);
+      const c = document.createElement('div'); c.className = 'card hist-item';
+      const p = v => v == null ? '–' : fmt(v, h.digits);
+      c.innerHTML = `<div class="top"><span class="${h.buy ? 'pos' : 'neg'}">${h.buy ? '▲' : '▼'}</span> ${h.sym} · ${usd(h.risk)}</div>
+        <div class="lots">${h.lots}<div class="small" style="font-weight:400">Lot</div></div>
+        <div class="det">E ${p(h.entry)} · SL ${p(h.sl)} · TP ${p(h.tp)}${h.rr ? ' · ' + h.rr : ''}<br>
+        ${d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} · ${fmt(h.pips, 1)} Pips</div>
+        <button class="del">Löschen</button>`;
+      c.onclick = e => {
+        if (e.target.classList.contains('del')) { S.hist.splice(i, 1); save(); renderHist(); return; }
+        selectSym(h.sym, true);
+        const set = (id, v) => { $(id).value = v == null ? '' : String(v); S[id] = $(id).value; };
+        set('entry', h.entry); set('sl', h.sl); set('tp', h.tp); save(); calc(); history.back();
+      };
+      L.appendChild(c);
+    });
+  }
+  $('clearHist').onclick = () => { if (S.hist.length && confirm('Ganzen Verlauf löschen?')) { S.hist = []; save(); renderHist(); } };
+
+  // Instrument-Einstellungen
+  const F = { sContract: 'contract', sPipSize: 'pip', sMin: 'min', sStep: 'step', sSpread: 'spread', sComm: 'comm' };
+  function loadInstForm() { const I = inst($('setSym').value); for (const [id, k] of Object.entries(F)) $(id).value = I[k]; }
+  $('setSym').onchange = loadInstForm;
+  for (const [id, k] of Object.entries(F)) {
+    $(id).addEventListener('input', () => {
+      const sym = $('setSym').value, v = num($(id).value);
+      const valid = k === 'spread' || k === 'comm' ? v >= 0 : v > 0;
+      $(id).classList.toggle('bad', !valid);
+      if (!valid) return;
+      (S.inst[sym] ||= {})[k] = v; save(); refreshSymUI(); calc();
+    });
+  }
+  $('applyForex').onclick = () => {
+    const I = inst($('setSym').value);
+    for (const [k, d] of Object.entries(DEFAULTS)) if (d.g === 'Forex') Object.assign(S.inst[k] ||= {}, { spread: I.spread, comm: I.comm });
+    save(); refreshSymUI(); calc(); toast('Auf alle Forex-Paare übertragen');
+  };
+  $('resetInst').onclick = () => { delete S.inst[$('setSym').value]; save(); loadInstForm(); refreshSymUI(); calc(); toast('Standardwerte'); };
+
+  // Start
+  if (!DEFAULTS[S.sym]) S.sym = 'EURUSD';
+  $('sym').value = S.sym; renderFavs(); refreshSymUI(); calc();
+  if (Date.now() - (S.ratesAt || 0) > 6 * 3600e3) fetchRates(true);
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
