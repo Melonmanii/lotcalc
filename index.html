@@ -95,6 +95,19 @@
     background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 99px; font-weight: 600; opacity: 0;
     transition: .25s; pointer-events: none; z-index: 20; }
   .toast.show { opacity: 1; transform: translateX(-50%); }
+  .chips.tight { margin-top: 8px; }
+  .chips.tight .chip { padding: 6px 12px; }
+  .chartcard { padding: 0; overflow: hidden; background: #000; }
+  #chart { display: block; width: 100%; height: 320px; touch-action: none; cursor: ns-resize; }
+  .chartbar { display: flex; gap: 8px; align-items: center; padding: 10px; background: var(--card); border-top: 1px solid var(--line); }
+  .chartbar .btn { padding: 9px 12px; font-size: 14px; }
+  .chartbar .sel { flex: 1; text-align: center; font-size: 13px; color: var(--muted); }
+  .chartbar .sel b { color: var(--text); }
+  .partial { margin-top: 12px; background: rgba(245,185,66,.08); border: 1px dashed rgba(245,185,66,.45);
+    border-radius: 10px; padding: 10px 12px; font-size: 14px; display: none; }
+  .partial.show { display: block; }
+  .partial .ph { display: flex; justify-content: space-between; color: var(--warn); font-weight: 700; margin-bottom: 4px; }
+  .partial .pp { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -115,6 +128,7 @@
     <div class="field">
       <label class="lbl" for="risk">Risiko pro Trade</label>
       <div class="prefix"><span>$</span><input id="risk" inputmode="decimal" placeholder="50"></div>
+      <div class="chips tight" id="riskChips"></div>
     </div>
     <div class="row field">
       <div>
@@ -129,6 +143,10 @@
     <div class="field">
       <label class="lbl" for="tp">Take Profit <span class="small">(optional)</span></label>
       <input id="tp" inputmode="decimal" placeholder="—">
+      <div class="chips tight" id="rChips">
+        <button class="chip" data-r="1">TP 1R</button><button class="chip" data-r="1.5">1,5R</button>
+        <button class="chip" data-r="2">2R</button><button class="chip" data-r="3">3R</button>
+      </div>
     </div>
     <div class="field conv" id="convRow">
       <div>
@@ -147,6 +165,15 @@
     </div>
   </div>
 
+  <div class="card chartcard">
+    <canvas id="chart"></canvas>
+    <div class="chartbar">
+      <button class="btn" id="nudgeDn">▼ 1 Pip</button>
+      <div class="sel" id="selInfo">Linie antippen &amp; ziehen</div>
+      <button class="btn" id="nudgeUp">▲ 1 Pip</button>
+    </div>
+  </div>
+
   <div class="card result" id="resultCard">
     <span class="badge" id="dir">Eingaben fehlen</span>
     <div class="lotline">
@@ -161,6 +188,7 @@
       <div class="stat"><span>Gewinn bei TP</span><b id="sProfit">–</b></div>
       <div class="stat"><span>CRV</span><b id="sRR">–</b></div>
     </div>
+    <div class="partial" id="partial"></div>
     <div class="msg" id="msg"></div>
   </div>
 
@@ -214,6 +242,21 @@
         <button class="btn" id="resetInst">Standard</button>
       </div>
     </div>
+    <h2>Risiko &amp; Teilschließung</h2>
+    <div class="card">
+      <div class="field">
+        <label class="lbl" for="sPresets">Risiko-Schnellwahl in $ (mit Komma trennen)</label>
+        <input id="sPresets" inputmode="text" placeholder="25, 50, 100, 200">
+      </div>
+      <div class="field">
+        <label class="lbl" for="sPartialR">Teilschließung bei … R</label>
+        <input id="sPartialR" inputmode="decimal" placeholder="1">
+      </div>
+      <div class="field">
+        <label class="lbl">Anteil, der dort geschlossen wird</label>
+        <div class="chips" id="partialChips" style="margin-top:0"></div>
+      </div>
+    </div>
     <h2>Schnellauswahl</h2>
     <div class="card">
       <div class="small" style="margin-bottom:8px">Tippe an, welche Instrumente oben als Chips erscheinen.</div>
@@ -252,7 +295,8 @@
   // ---------- Speicher ----------
   const KEY = 'lotcalc.v1';
   const blank = { sym: 'EURUSD', risk: '', entry: '', sl: '', tp: '', costs: false, inst: {}, rates: {}, ratesAt: 0,
-    favs: ['EURUSD', 'GBPUSD', 'XAUUSD', 'USDJPY', 'GER40', 'NAS100'], hist: [] };
+    favs: ['EURUSD', 'GBPUSD', 'XAUUSD', 'USDJPY', 'GER40', 'NAS100'], hist: [],
+    presets: [25, 50, 100, 200], partialR: 1, partialPct: 50 };
   let S;
   try { S = Object.assign({}, blank, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { S = { ...blank }; }
   const save = () => localStorage.setItem(KEY, JSON.stringify(S));
@@ -327,11 +371,13 @@
   }
 
   // ---------- Rechnen ----------
-  let last = null;
-  function calc() {
+  let last = null, last_partial = null;
+  function calc() { calcCore(); drawChart(); }
+  function calcCore() {
     const I = inst(S.sym);
     const risk = num($('risk').value), entry = num($('entry').value), sl = num($('sl').value), tp = num($('tp').value);
     const msg = $('msg'); msg.className = 'msg'; msg.textContent = '';
+    $('partial').className = 'partial';
     const card = $('resultCard'); card.classList.remove('sell');
     const dirEl = $('dir'); dirEl.className = 'badge';
     ['risk', 'entry', 'sl', 'tp'].forEach(id => $(id).classList.remove('bad'));
@@ -391,8 +437,27 @@
       ok: true, lot: fmt(lots, dec), pips: fmt(pips, 1) + ' ' + pipLabel, risk: usd(realRisk),
       pip: usd(pipValLot), pipPos: usd(pipValLot * lots), profit, rr,
     });
+    // Teilschließung bei xR
+    const R = S.partialR > 0 ? S.partialR : 1;
+    const rPrice = +(buy ? entry + slDist * R : entry - slDist * R).toFixed(I.digits);
+    let pLots = +(Math.round(lots * S.partialPct / 100 / I.step + 1e-9) * I.step).toFixed(dec);
+    const rest = +(lots - pLots).toFixed(dec);
+    const pBox = $('partial');
+    if (pLots < I.min || rest < I.min) {
+      pBox.innerHTML = `<div class="ph"><span>Teilschließung bei ${fmt(R, R % 1 ? 1 : 0)}R</span><span>${fmt(rPrice, I.digits)}</span></div>
+        Mit ${fmt(lots, dec)} Lot ist kein ${S.partialPct}%-Teilverkauf möglich (Mindestgröße ${fmt(I.min, dec)} Lot).`;
+    } else {
+      const pProfit = (slDist * R - spreadPx) * I.contract * quoteToUsd(S.sym, I, rPrice) * pLots - comm * pLots;
+      pBox.innerHTML = `<div class="ph"><span>Teilschließung bei ${fmt(R, R % 1 ? 1 : 0)}R</span><span>${S.partialPct} %</span></div>
+        <div class="pp">${fmt(rPrice, I.digits)}</div>
+        <div>${fmt(pLots, dec)} Lot schließen → <span class="pos">+${usd(pProfit)}</span> gesichert</div>
+        <div class="small">Rest ${fmt(rest, dec)} Lot laufen lassen · SL auf Break-even ${fmt(entry, I.digits)}</div>`;
+      last_partial = { rPrice, pLots: fmt(pLots, dec), pProfit };
+    }
+    pBox.className = 'partial show';
     if (warns.length) { msg.textContent = warns.join(' '); msg.className = 'msg show warn'; }
-    last = { t: Date.now(), sym: S.sym, buy, entry, sl, tp: tpOk ? tp : null, lots: fmt(lots, dec), lotsNum: lots, risk: realRisk, pips, rr: tpOk ? rr : null, digits: I.digits };
+    last = { t: Date.now(), sym: S.sym, buy, entry, sl, tp: tpOk ? tp : null, lots: fmt(lots, dec), lotsNum: lots, risk: realRisk, pips, rr: tpOk ? rr : null, digits: I.digits,
+      rPrice, R, tpProfit: tpOk ? (Math.abs(tp - entry) - spreadPx) * I.contract * quoteToUsd(S.sym, I, tp) * lots - comm * lots : null };
   }
 
   // ---------- Events ----------
@@ -455,7 +520,7 @@
       const p = v => v == null ? '–' : fmt(v, h.digits);
       c.innerHTML = `<div class="top"><span class="${h.buy ? 'pos' : 'neg'}">${h.buy ? '▲' : '▼'}</span> ${h.sym} · ${usd(h.risk)}</div>
         <div class="lots">${h.lots}<div class="small" style="font-weight:400">Lot</div></div>
-        <div class="det">E ${p(h.entry)} · SL ${p(h.sl)} · TP ${p(h.tp)}${h.rr ? ' · ' + h.rr : ''}<br>
+        <div class="det">E ${p(h.entry)} · SL ${p(h.sl)} · TP ${p(h.tp)}${h.rr ? ' · ' + h.rr : ''}${h.rPrice ? ' · ' + fmt(h.R || 1, (h.R || 1) % 1 ? 1 : 0) + 'R ' + p(h.rPrice) : ''}<br>
         ${d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} · ${fmt(h.pips, 1)} Pips</div>
         <button class="del">Löschen</button>`;
       c.onclick = e => {
@@ -489,9 +554,196 @@
   };
   $('resetInst').onclick = () => { delete S.inst[$('setSym').value]; save(); loadInstForm(); refreshSymUI(); calc(); toast('Standardwerte'); };
 
+
+  // ---------- Risiko-Schnellwahl ----------
+  function renderPresets() {
+    const box = $('riskChips'); box.innerHTML = '';
+    for (const v of S.presets) {
+      const b = document.createElement('button');
+      b.className = 'chip' + (num($('risk').value) === v ? ' on' : ''); b.textContent = '$' + fmt(v, v % 1 ? 2 : 0);
+      b.onclick = () => { $('risk').value = String(v); S.risk = String(v); save(); renderPresets(); calc(); };
+      box.appendChild(b);
+    }
+    const pc = $('partialChips'); pc.innerHTML = '';
+    for (const v of [25, 33, 50, 75]) {
+      const b = document.createElement('button'); b.className = 'chip' + (S.partialPct === v ? ' on' : ''); b.textContent = v + ' %';
+      b.onclick = () => { S.partialPct = v; save(); renderPresets(); calc(); };
+      pc.appendChild(b);
+    }
+  }
+  $('risk').addEventListener('input', renderPresets);
+  $('sPresets').value = S.presets.join(', ');
+  $('sPresets').addEventListener('input', () => {
+    const list = $('sPresets').value.split(/[;,\s]+/).map(num).filter(v => v > 0);
+    if (list.length) { S.presets = list.slice(0, 8); save(); renderPresets(); }
+  });
+  $('sPartialR').value = S.partialR;
+  $('sPartialR').addEventListener('input', () => { const v = num($('sPartialR').value); if (v > 0) { S.partialR = v; save(); calc(); } });
+
+  // TP per R setzen
+  document.querySelectorAll('#rChips .chip').forEach(b => b.onclick = () => {
+    const I = inst(S.sym), e = num($('entry').value), sl = num($('sl').value);
+    if (!(e > 0 && sl > 0) || e === sl) return toast('Erst Entry und SL eintragen');
+    const r = +b.dataset.r, d = Math.abs(e - sl);
+    setField('tp', sl < e ? e + d * r : e - d * r);
+  });
+
+  function setField(id, price) {
+    const I = inst(S.sym);
+    $(id).value = price.toFixed(I.digits); S[id] = $(id).value; save(); calc();
+  }
+
+  // ---------- Preis-Chart ----------
+  const cv = $('chart'), ctx = cv.getContext('2d');
+  const AXIS = 66;
+  const COL = { entry: '#c9d1d9', sl: '#f2668b', tp: '#2dd4a8', r: '#f5b942' };
+  let view = null, drag = null, selected = 'entry', W = 0, H = 0;
+
+  function linePrices() {
+    const o = {};
+    for (const k of ['entry', 'sl', 'tp']) { const v = num($(k).value); if (v > 0) o[k] = v; }
+    return o;
+  }
+  function fit() {
+    const I = inst(S.sym), L = linePrices();
+    const vals = Object.values(L); if (last && last.rPrice) vals.push(last.rPrice);
+    if (!vals.length) { view = null; return; }
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const minSpan = I.pip * 30;
+    if (hi - lo < minSpan) { const m = (hi + lo) / 2; lo = m - minSpan / 2; hi = m + minSpan / 2; }
+    const pad = (hi - lo) * 0.28;
+    view = { min: lo - pad, max: hi + pad };
+  }
+  const yOf = p => (view.max - p) / (view.max - view.min) * H;
+  const pOf = y => view.max - y / H * (view.max - view.min);
+
+  function niceStep(range) {
+    const raw = range / 6, e = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / e;
+    return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * e;
+  }
+  function tag(x, y, text, color, fill) {
+    ctx.font = '600 12px system-ui, sans-serif';
+    const w = ctx.measureText(text).width + 14, h = 22;
+    ctx.fillStyle = fill ? color : '#0b0f14'; ctx.strokeStyle = color; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(x, y - h / 2, w, h, 5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = fill ? '#000' : color; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 7, y + 0.5);
+    return w;
+  }
+
+  function drawChart(refit) {
+    const dpr = window.devicePixelRatio || 1;
+    W = cv.clientWidth; H = cv.clientHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    if (!drag && (refit !== false)) fit();
+    const I = inst(S.sym), L = linePrices();
+    if (!view) {
+      ctx.fillStyle = '#5c6670'; ctx.font = '14px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('Entry eintragen – dann SL & TP hier ziehen', W / 2, H / 2); ctx.textAlign = 'left';
+      updateBar(); return;
+    }
+    const plotW = W - AXIS;
+    // Raster + Preisachse
+    const st = niceStep(view.max - view.min);
+    ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    for (let p = Math.ceil(view.min / st) * st; p <= view.max; p += st) {
+      const y = Math.round(yOf(p)) + 0.5;
+      ctx.strokeStyle = '#141a20'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+      ctx.fillStyle = '#56606a'; ctx.fillText(p.toFixed(I.digits), plotW + 6, y);
+    }
+    ctx.strokeStyle = '#1e252c'; ctx.beginPath(); ctx.moveTo(plotW + 0.5, 0); ctx.lineTo(plotW + 0.5, H); ctx.stroke();
+    // Zonen
+    if (L.entry && L.sl) { ctx.fillStyle = 'rgba(242,102,139,.13)'; const a = yOf(L.entry), b = yOf(L.sl); ctx.fillRect(0, Math.min(a, b), plotW, Math.abs(a - b)); }
+    if (L.entry && L.tp) { ctx.fillStyle = 'rgba(45,212,168,.11)'; const a = yOf(L.entry), b = yOf(L.tp); ctx.fillRect(0, Math.min(a, b), plotW, Math.abs(a - b)); }
+    // 1R-Linie
+    if (last && last.rPrice) {
+      const y = Math.round(yOf(last.rPrice)) + 0.5;
+      ctx.setLineDash([6, 5]); ctx.strokeStyle = COL.r; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke(); ctx.setLineDash([]);
+      const lt = last_partial && last.rPrice === last_partial.rPrice ? ` · ${last_partial.pLots} zu` : '';
+      const txt = `${fmt(last.R, last.R % 1 ? 1 : 0)}R${lt}`;
+      ctx.font = '600 12px system-ui, sans-serif';
+      tag(plotW - 58 - (ctx.measureText(txt).width + 14), y, txt, COL.r);
+      const near = Object.values(L).some(v => Math.abs(yOf(v) - y) < 22);
+      if (!near) tag(plotW + 2, y, last.rPrice.toFixed(I.digits), COL.r, true);
+    }
+    // Hauptlinien
+    const pipLbl = I.g === 'Forex' ? 'Pips' : I.pip === 1 ? 'Pkt' : 'Pips';
+    for (const k of ['sl', 'tp', 'entry']) {
+      if (!L[k]) continue;
+      const y = Math.round(yOf(L[k])) + 0.5, c = COL[k], isSel = selected === k;
+      ctx.strokeStyle = c; ctx.lineWidth = isSel ? 2 : 1.2;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+      let text;
+      if (k === 'entry') text = last ? `${last.buy ? 'BUY' : 'SELL'} ${last.lots} Lot` : 'Entry';
+      else if (k === 'sl') text = last ? `SL −${usd(last.risk).replace('$', '$')} · ${fmt(last.pips, 1)} ${pipLbl}` : 'SL';
+      else text = last && last.tpProfit != null ? `TP +${usd(last.tpProfit)} · ${last.rr.replace('1 : ', '')}R` : 'TP';
+      tag(8, y, text, c);
+      // Griff
+      const gx = plotW - 34;
+      ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(gx - 14, y - 9, 28, 18, 9); ctx.fill();
+      ctx.fillStyle = '#000'; for (const dx of [-5, 0, 5]) { ctx.beginPath(); ctx.arc(gx + dx, y, 1.6, 0, 7); ctx.fill(); }
+      tag(plotW + 2, y, L[k].toFixed(I.digits), c, true);
+    }
+    updateBar();
+  }
+
+  const NAMES = { entry: 'Entry', sl: 'Stop Loss', tp: 'Take Profit' };
+  function updateBar() {
+    const L = linePrices();
+    if (!L[selected]) selected = L.entry ? 'entry' : null;
+    $('selInfo').innerHTML = selected ? `Feinjustierung: <b style="color:${COL[selected]}">${NAMES[selected]}</b>` : 'Linie antippen &amp; ziehen';
+    $('nudgeUp').disabled = $('nudgeDn').disabled = !selected;
+  }
+
+  function pickLine(y) {
+    const L = linePrices(); let best = null, bd = 26;
+    for (const k of ['entry', 'sl', 'tp']) if (L[k]) { const d = Math.abs(yOf(L[k]) - y); if (d < bd) { bd = d; best = k; } }
+    return best;
+  }
+  const snap = p => { const I = inst(S.sym), t = Math.pow(10, -I.digits); return Math.round(p / t) * t; };
+  const evY = e => e.clientY - cv.getBoundingClientRect().top;
+
+  cv.addEventListener('pointerdown', e => {
+    if (!view) return;
+    const k = pickLine(evY(e));
+    if (!k) return;
+    drag = k; selected = k; cv.setPointerCapture(e.pointerId); e.preventDefault(); drawChart(false);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    let y = evY(e);
+    // am Rand: Ansicht mitscrollen
+    const span = view.max - view.min, edge = 18;
+    if (y < edge) { view.max += span * 0.02; view.min += span * 0.02; }
+    if (y > H - edge) { view.max -= span * 0.02; view.min -= span * 0.02; }
+    y = Math.max(0, Math.min(H, y));
+    const I = inst(S.sym);
+    $(drag).value = snap(pOf(y)).toFixed(I.digits); S[drag] = $(drag).value; save();
+    calcCore(); drawChart(false);
+  });
+  const endDrag = () => { if (!drag) return; drag = null; calc(); };
+  cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+
+  function nudge(dir) {
+    if (!selected) return;
+    const I = inst(S.sym), v = num($(selected).value); if (!(v > 0)) return;
+    $(selected).value = snap(v + dir * I.pip).toFixed(I.digits); S[selected] = $(selected).value; save();
+    calcCore(); drawChart(false);
+  }
+  let rep = null;
+  for (const [id, d] of [['nudgeUp', 1], ['nudgeDn', -1]]) {
+    const b = $(id);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); nudge(d); rep = setTimeout(function r() { nudge(d); rep = setTimeout(r, 70); }, 400); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { clearTimeout(rep); if (rep !== null) { rep = null; drawChart(true); } });
+  }
+  ['entry', 'sl', 'tp'].forEach(k => $(k).addEventListener('focus', () => { selected = k; drawChart(false); }));
+  window.addEventListener('resize', () => drawChart(false));
+
   // Start
   if (!DEFAULTS[S.sym]) S.sym = 'EURUSD';
-  $('sym').value = S.sym; renderFavs(); refreshSymUI(); calc();
+  $('sym').value = S.sym; renderFavs(); renderPresets(); refreshSymUI(); calc();
   if (Date.now() - (S.ratesAt || 0) > 6 * 3600e3) fetchRates(true);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
