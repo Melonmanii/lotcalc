@@ -9,6 +9,7 @@
 <title>Lot Size Calculator</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
+<script src="lib/lightweight-charts.standalone.production.js"></script>
 <style>
   :root {
     --bg: #0f1419; --card: #182029; --card2: #1f2933; --line: #2a3541;
@@ -98,7 +99,19 @@
   .chips.tight { margin-top: 8px; }
   .chips.tight .chip { padding: 6px 12px; }
   .chartcard { padding: 0; overflow: hidden; background: #000; }
-  #chart { display: block; width: 100%; height: 320px; touch-action: none; cursor: ns-resize; }
+  #chartWrap { position: relative; height: 360px; }
+  #chart { display: block; width: 100%; height: 100%; touch-action: none; cursor: ns-resize; }
+  #lwc, #overlay { position: absolute; inset: 0; display: none; }
+  #overlay { pointer-events: none; z-index: 3; width: 100%; height: 100%; }
+  #chartWrap.candles #lwc, #chartWrap.candles #overlay { display: block; }
+  #chartWrap.candles #chart { display: none; }
+  #chartMsg { position: absolute; left: 64px; top: 8px; z-index: 4; font-size: 12px; color: #8b98a5; pointer-events: none;
+    background: rgba(0,0,0,.6); padding: 3px 8px; border-radius: 6px; display: none; }
+  #chartMsg.show { display: block; }
+  #chartMsg.err { color: var(--sell); }
+  .charttop { display: flex; gap: 6px; align-items: center; padding: 8px; background: var(--card); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+  .charttop .chip { padding: 5px 10px; font-size: 13px; }
+  .charttop .sp { flex: 1; }
   .chartbar { display: flex; gap: 8px; align-items: center; padding: 10px; background: var(--card); border-top: 1px solid var(--line); }
   .chartbar .btn { padding: 9px 12px; font-size: 14px; }
   .chartbar .sel { flex: 1; text-align: center; font-size: 13px; color: var(--muted); }
@@ -166,7 +179,18 @@
   </div>
 
   <div class="card chartcard">
-    <canvas id="chart"></canvas>
+    <div class="charttop">
+      <button class="chip" id="candleBtn">🕯 Kerzen</button>
+      <span id="tfChips" style="display:flex;gap:6px"></span>
+      <span class="sp"></span>
+      <button class="chip" id="reloadBtn" aria-label="Neu laden">↻</button>
+    </div>
+    <div id="chartWrap">
+      <canvas id="chart"></canvas>
+      <div id="lwc"></div>
+      <canvas id="overlay"></canvas>
+      <div id="chartMsg"></div>
+    </div>
     <div class="chartbar">
       <button class="btn" id="nudgeDn">▼ 1 Pip</button>
       <div class="sel" id="selInfo">Linie antippen &amp; ziehen</div>
@@ -231,6 +255,10 @@
         <div><label class="lbl" for="sMin">Min. Lot</label><input id="sMin" inputmode="decimal"></div>
         <div><label class="lbl" for="sStep">Lot-Schritt</label><input id="sStep" inputmode="decimal"></div>
       </div>
+      <div class="field">
+        <label class="lbl" for="sDataSym">Daten-Symbol für den Kerzen-Chart (Twelve Data)</label>
+        <input id="sDataSym" inputmode="text" autocapitalize="characters">
+      </div>
       <div class="row field">
         <div><label class="lbl" for="sSpread">Spread (Pips)</label><input id="sSpread" inputmode="decimal"></div>
         <div><label class="lbl" for="sComm">Kommission $ / Lot</label><input id="sComm" inputmode="decimal"></div>
@@ -256,6 +284,15 @@
         <label class="lbl">Anteil, der dort geschlossen wird</label>
         <div class="chips" id="partialChips" style="margin-top:0"></div>
       </div>
+    </div>
+    <h2>Kerzen-Chart</h2>
+    <div class="card">
+      <div class="field">
+        <label class="lbl" for="sTdKey">Twelve Data API-Schlüssel</label>
+        <input id="sTdKey" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="z. B. a1b2c3…" style="font-size:15px">
+      </div>
+      <div class="small">Kostenlos auf twelvedata.com → Dashboard → API Keys. Der Schlüssel bleibt nur auf diesem Gerät.
+        Die Kurse können leicht von deinem Broker abweichen – maßgeblich ist der Kurs in MT5.</div>
     </div>
     <h2>Schnellauswahl</h2>
     <div class="card">
@@ -350,7 +387,7 @@
 
   function selectSym(sym, keepPrices) {
     if (sym !== S.sym && !keepPrices) { S.entry = S.sl = S.tp = ''; ['entry', 'sl', 'tp'].forEach(id => $(id).value = ''); }
-    S.sym = sym; $('sym').value = sym; save(); renderFavs(); refreshSymUI(); calc();
+    S.sym = sym; $('sym').value = sym; save(); renderFavs(); refreshSymUI(); calc(); if (typeof loadCandles === 'function') loadCandles();
   }
 
   function refreshSymUI() {
@@ -395,7 +432,8 @@
     if (entry === sl) return fail('Entry und Stop Loss sind gleich.', ['sl']);
 
     const buy = sl < entry;
-    dirEl.textContent = buy ? '▲ LONG · Buy Stop / Buy Limit' : '▼ SHORT · Sell Stop / Sell Limit';
+    const otype = orderType(buy, entry);
+    dirEl.textContent = (buy ? '▲ LONG · ' : '▼ SHORT · ') + (otype || (buy ? 'Buy Stop / Buy Limit' : 'Sell Stop / Sell Limit'));
     dirEl.classList.add(buy ? 'buy' : 'sell'); if (!buy) card.classList.add('sell');
 
     const slDist = Math.abs(entry - sl);
@@ -457,7 +495,7 @@
     pBox.className = 'partial show';
     if (warns.length) { msg.textContent = warns.join(' '); msg.className = 'msg show warn'; }
     last = { t: Date.now(), sym: S.sym, buy, entry, sl, tp: tpOk ? tp : null, lots: fmt(lots, dec), lotsNum: lots, risk: realRisk, pips, rr: tpOk ? rr : null, digits: I.digits,
-      rPrice, R, tpProfit: tpOk ? (Math.abs(tp - entry) - spreadPx) * I.contract * quoteToUsd(S.sym, I, tp) * lots - comm * lots : null };
+      rPrice, R, otype, tpProfit: tpOk ? (Math.abs(tp - entry) - spreadPx) * I.contract * quoteToUsd(S.sym, I, tp) * lots - comm * lots : null };
   }
 
   // ---------- Events ----------
@@ -536,8 +574,15 @@
 
   // Instrument-Einstellungen
   const F = { sContract: 'contract', sPipSize: 'pip', sMin: 'min', sStep: 'step', sSpread: 'spread', sComm: 'comm' };
-  function loadInstForm() { const I = inst($('setSym').value); for (const [id, k] of Object.entries(F)) $(id).value = I[k]; }
-  $('setSym').onchange = loadInstForm;
+  var loadInstForm = function () { const I = inst($('setSym').value); for (const [id, k] of Object.entries(F)) $(id).value = I[k]; }
+  $('setSym').onchange = () => loadInstForm();
+  const dataSymOf = sym => (S.dataSym && S.dataSym[sym]) || DATA_SYM[sym];
+  const _lif = loadInstForm;
+  loadInstForm = function () { _lif(); $('sDataSym').value = dataSymOf($('setSym').value); };
+  $('sDataSym').addEventListener('input', () => {
+    const v = $('sDataSym').value.trim().toUpperCase();
+    (S.dataSym ||= {})[$('setSym').value] = v || undefined; save(); candleCache = {}; if ($('setSym').value === S.sym) loadCandles();
+  });
   for (const [id, k] of Object.entries(F)) {
     $(id).addEventListener('input', () => {
       const sym = $('setSym').value, v = num($(id).value);
@@ -631,6 +676,7 @@
   }
 
   function drawChart(refit) {
+    if (candleMode()) { updateCandleLines(); updateBar(); return; }
     const dpr = window.devicePixelRatio || 1;
     W = cv.clientWidth; H = cv.clientHeight;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
@@ -676,7 +722,7 @@
       ctx.strokeStyle = c; ctx.lineWidth = isSel ? 2 : 1.2;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
       let text;
-      if (k === 'entry') text = last ? `${last.buy ? 'BUY' : 'SELL'} ${last.lots} Lot` : 'Entry';
+      if (k === 'entry') text = last ? `${(last.otype || (last.buy ? 'BUY' : 'SELL')).toUpperCase()} ${last.lots} Lot` : 'Entry';
       else if (k === 'sl') text = last ? `SL −${usd(last.risk).replace('$', '$')} · ${fmt(last.pips, 1)} ${pipLbl}` : 'SL';
       else text = last && last.tpProfit != null ? `TP +${usd(last.tpProfit)} · ${last.rr.replace('1 : ', '')}R` : 'TP';
       tag(8, y, text, c);
@@ -741,9 +787,196 @@
   ['entry', 'sl', 'tp'].forEach(k => $(k).addEventListener('focus', () => { selected = k; drawChart(false); }));
   window.addEventListener('resize', () => drawChart(false));
 
+
+  // ---------- Kerzen-Chart (Lightweight Charts + Twelve Data) ----------
+  const DATA_SYM = { EURUSD: 'EUR/USD', GBPUSD: 'GBP/USD', AUDUSD: 'AUD/USD', NZDUSD: 'NZD/USD', USDJPY: 'USD/JPY',
+    USDCHF: 'USD/CHF', USDCAD: 'USD/CAD', EURGBP: 'EUR/GBP', EURJPY: 'EUR/JPY', GBPJPY: 'GBP/JPY', XAUUSD: 'XAU/USD',
+    GER40: 'DAX', NAS100: 'NDX', US30: 'DJI', US500: 'SPX' };
+  const TFS = [['M1', '1min', 30], ['M5', '5min', 60], ['M15', '15min', 60], ['H1', '1h', 120], ['H4', '4h', 300], ['D1', '1day', 600]];
+  if (!S.tf) S.tf = 'M15';
+  if (S.candles === undefined) S.candles = true;
+  let candleCache = {}, lastPrice = null, lwChart = null, lwSeries = null, lwLines = {}, lwDrag = null, pollT = null;
+
+  function candleMode() { return !!(S.candles && S.tdKey && window.LightweightCharts && lwSeries && lwHasData()); }
+  function lwHasData() { const c = candleCache[S.sym + '|' + S.tf]; return !!(c && c.bars && c.bars.length); }
+  function orderType(buy, entry) {
+    if (!(lastPrice > 0) || !candleCache[S.sym + '|' + S.tf]) return null;
+    return buy ? (entry > lastPrice ? 'Buy Stop' : 'Buy Limit') : (entry < lastPrice ? 'Sell Stop' : 'Sell Limit');
+  }
+  function chartMsg(t, err) { const m = $('chartMsg'); m.textContent = t || ''; m.className = t ? 'show' + (err ? ' err' : '') : ''; }
+
+  function renderTf() {
+    const box = $('tfChips'); box.innerHTML = '';
+    for (const [k] of TFS) {
+      const b = document.createElement('button'); b.className = 'chip' + (S.tf === k ? ' on' : ''); b.textContent = k;
+      b.onclick = () => { S.tf = k; save(); renderTf(); loadCandles(); };
+      box.appendChild(b);
+    }
+    $('candleBtn').classList.toggle('on', !!S.candles);
+    box.style.display = S.candles ? 'flex' : 'none';
+    $('reloadBtn').style.display = S.candles ? '' : 'none';
+  }
+  $('candleBtn').onclick = () => {
+    if (!S.tdKey) { toast('Erst API-Schlüssel in ⚙️ eintragen'); $('openSet').click(); setTimeout(() => $('sTdKey').scrollIntoView({ block: 'center' }), 50); return; }
+    S.candles = !S.candles; save(); renderTf(); applyMode(); if (S.candles) loadCandles();
+  };
+  $('reloadBtn').onclick = () => { delete candleCache[S.sym + '|' + S.tf]; loadCandles(); };
+  $('sTdKey').value = S.tdKey || '';
+  $('sTdKey').addEventListener('change', () => { S.tdKey = $('sTdKey').value.trim(); save(); candleCache = {}; renderTf(); if (S.tdKey) loadCandles(); else applyMode(); });
+
+  function initLw() {
+    if (lwChart || !window.LightweightCharts) return;
+    const LW = window.LightweightCharts, el = $('lwc');
+    lwChart = LW.createChart(el, {
+      autoSize: true,
+      layout: { background: { type: 'solid', color: '#000000' }, textColor: '#7d8792', fontSize: 11, attributionLogo: true },
+      grid: { vertLines: { color: '#10151a' }, horzLines: { color: '#10151a' } },
+      rightPriceScale: { borderColor: '#1e252c', scaleMargins: { top: 0.08, bottom: 0.08 } },
+      timeScale: { borderColor: '#1e252c', timeVisible: true, secondsVisible: false, rightOffset: 8 },
+      crosshair: { mode: 0 },
+      handleScroll: { vertTouchDrag: false },
+    });
+    lwSeries = lwChart.addSeries(LW.CandlestickSeries, {
+      upColor: '#2dd4a8', downColor: '#f2668b', borderVisible: false, wickUpColor: '#2dd4a8', wickDownColor: '#f2668b',
+      autoscaleInfoProvider: orig => {
+        const r = orig(); if (!r || !r.priceRange) return r;
+        const vals = Object.values(linePrices()); if (last && last.rPrice) vals.push(last.rPrice);
+        for (const v of vals) { r.priceRange.minValue = Math.min(r.priceRange.minValue, v); r.priceRange.maxValue = Math.max(r.priceRange.maxValue, v); }
+        return r;
+      },
+    });
+    // Linien ziehen: vor der Chart-Bibliothek abfangen
+    const wrap = $('chartWrap');
+    const hit = y => {
+      let best = null, bd = 26; const L = linePrices();
+      for (const k of ['entry', 'sl', 'tp']) if (L[k]) { const c = lwSeries.priceToCoordinate(L[k]); if (c != null && Math.abs(c - y) < bd) { bd = Math.abs(c - y); best = k; } }
+      return best;
+    };
+    const relY = e => e.clientY - el.getBoundingClientRect().top;
+    wrap.addEventListener('pointerdown', e => {
+      if (!candleMode()) return;
+      const k = hit(relY(e)); if (!k) return;
+      lwDrag = k; selected = k; e.stopPropagation(); e.preventDefault(); wrap.setPointerCapture(e.pointerId);
+      lwChart.applyOptions({ handleScroll: false, handleScale: false });
+      lwChart.priceScale('right').applyOptions({ autoScale: false });
+      updateCandleLines(); updateBar();
+    }, true);
+    for (const ev of ['touchstart', 'mousedown']) wrap.addEventListener(ev, e => { if (lwDrag) { e.stopPropagation(); e.preventDefault(); } }, { capture: true, passive: false });
+    wrap.addEventListener('touchmove', e => { if (lwDrag) { e.stopPropagation(); e.preventDefault(); } }, { capture: true, passive: false });
+    wrap.addEventListener('pointermove', e => {
+      if (!lwDrag) return; e.stopPropagation();
+      const y = Math.max(0, Math.min(el.clientHeight - 30, relY(e)));
+      const p = lwSeries.coordinateToPrice(y); if (p == null) return;
+      const I = inst(S.sym);
+      $(lwDrag).value = snap(p).toFixed(I.digits); S[lwDrag] = $(lwDrag).value; save();
+      calcCore(); updateCandleLines(); updateBar();
+    }, true);
+    const end = () => {
+      if (!lwDrag) return; lwDrag = null;
+      lwChart.applyOptions({ handleScroll: { vertTouchDrag: false, mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true }, handleScale: true });
+      lwChart.priceScale('right').applyOptions({ autoScale: true });
+      calc();
+    };
+    wrap.addEventListener('pointerup', end, true); wrap.addEventListener('pointercancel', end, true);
+    requestAnimationFrame(drawOverlay);
+  }
+
+  function lineTitle(k) {
+    const I = inst(S.sym), pipLbl = I.g === 'Forex' ? 'Pips' : I.pip === 1 ? 'Pkt' : 'Pips';
+    if (!last) return k === 'entry' ? 'Entry' : k.toUpperCase();
+    if (k === 'entry') return `${(last.otype || (last.buy ? 'Buy' : 'Sell')).toUpperCase()} ${last.lots} Lot`;
+    if (k === 'sl') return `SL −${usd(last.risk)} · ${fmt(last.pips, 1)} ${pipLbl}`;
+    if (k === 'tp') return last.tpProfit != null ? `TP +${usd(last.tpProfit)} · ${last.rr.replace('1 : ', '')}R` : 'TP';
+    return '';
+  }
+  function updateCandleLines() {
+    if (!lwSeries) return;
+    const L = linePrices(), want = { ...L };
+    if (last && last.rPrice) want.r = last.rPrice;
+    for (const k of ['entry', 'sl', 'tp', 'r']) {
+      if (!want[k]) { if (lwLines[k]) { lwSeries.removePriceLine(lwLines[k]); delete lwLines[k]; } continue; }
+      const title = k === 'r' ? `${fmt(last.R, last.R % 1 ? 1 : 0)}R${last_partial && last.rPrice === last_partial.rPrice ? ' · ' + last_partial.pLots + ' zu' : ''}` : lineTitle(k);
+      const opt = { price: want[k], color: COL[k], lineWidth: k === 'r' ? 1 : selected === k ? 3 : 2, lineStyle: k === 'r' ? 2 : 0, axisLabelVisible: true, title };
+      if (lwLines[k]) lwLines[k].applyOptions(opt); else lwLines[k] = lwSeries.createPriceLine(opt);
+    }
+  }
+
+  function drawOverlay() {
+    requestAnimationFrame(drawOverlay);
+    if (!candleMode() || document.hidden) return;
+    const oc = $('overlay'), c = oc.getContext('2d'), dpr = window.devicePixelRatio || 1;
+    const w = oc.clientWidth, h = oc.clientHeight;
+    if (oc.width !== Math.round(w * dpr) || oc.height !== Math.round(h * dpr)) { oc.width = Math.round(w * dpr); oc.height = Math.round(h * dpr); }
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+    const L = linePrices(), pw = lwChart.timeScale().width();
+    const Y = v => lwSeries.priceToCoordinate(v);
+    const zone = (a, b, col) => { const ya = Y(a), yb = Y(b); if (ya == null || yb == null) return; c.fillStyle = col; c.fillRect(0, Math.min(ya, yb), pw, Math.abs(ya - yb)); };
+    if (L.entry && L.sl) zone(L.entry, L.sl, 'rgba(242,102,139,.12)');
+    if (L.entry && L.tp) zone(L.entry, L.tp, 'rgba(45,212,168,.10)');
+    for (const k of ['sl', 'tp', 'entry']) {
+      if (!L[k]) continue; const y = Y(L[k]); if (y == null) continue;
+      const gx = 34;
+      c.fillStyle = COL[k]; c.beginPath(); c.roundRect(gx - 16, y - 10, 32, 20, 10); c.fill();
+      c.fillStyle = '#000'; for (const dx of [-6, 0, 6]) { c.beginPath(); c.arc(gx + dx, y, 1.8, 0, 7); c.fill(); }
+    }
+  }
+
+  function applyMode() {
+    const on = candleMode();
+    $('chartWrap').classList.toggle('candles', on);
+    if (!(S.candles && S.tdKey)) chartMsg('');
+    drawChart(true);
+  }
+
+  async function loadCandles() {
+    clearTimeout(pollT);
+    if (!S.candles || !S.tdKey) { applyMode(); return; }
+    if (!window.LightweightCharts) { chartMsg('Chart-Bibliothek nicht geladen', true); return; }
+    initLw();
+    { const I = inst(S.sym); lwSeries.applyOptions({ priceFormat: { type: 'price', precision: I.digits, minMove: Math.pow(10, -I.digits) } }); }
+    const sym = S.sym, tf = S.tf, key = sym + '|' + tf, tfd = TFS.find(t => t[0] === tf);
+    const cached = candleCache[key];
+    if (cached && cached.bars) { lwSeries.setData(cached.bars); lastPrice = cached.bars.at(-1).close; }
+    else { lwSeries.setData([]); lastPrice = null; }
+    applyMode();
+    if (cached && Date.now() - cached.at < tfd[2] * 1000 * 0.9) { schedulePoll(); return; }
+    chartMsg('Lade ' + dataSymOf(sym) + ' ' + tf + ' …');
+    try {
+      const url = 'https://api.twelvedata.com/time_series?symbol=' + encodeURIComponent(dataSymOf(sym)) + '&interval=' + tfd[1] +
+        '&outputsize=300&timezone=UTC&apikey=' + encodeURIComponent(S.tdKey);
+      const r = await fetch(url, { cache: 'no-store' }); const j = await r.json();
+      if (S.sym !== sym || S.tf !== tf) return; // inzwischen gewechselt
+      if (j.status === 'error' || !Array.isArray(j.values)) throw new Error(j.message || 'Keine Daten');
+      const off = -new Date().getTimezoneOffset() * 60; // Ortszeit anzeigen
+      const bars = j.values.map(v => ({ time: Date.parse(v.datetime.length > 10 ? v.datetime.replace(' ', 'T') + 'Z' : v.datetime + 'T00:00:00Z') / 1000 + off,
+        open: +v.open, high: +v.high, low: +v.low, close: +v.close })).filter(b => b.time && b.close).reverse();
+      const fresh = !cached;
+      candleCache[key] = { bars, at: Date.now() };
+      lwSeries.setData(bars); lastPrice = bars.at(-1).close;
+      if (fresh) lwChart.timeScale().scrollToRealTime();
+      chartMsg(dataSymOf(sym) + ' · ' + tf + ' · ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+      applyMode(); calc();
+    } catch (e) {
+      if (S.sym !== sym || S.tf !== tf) return;
+      const m = String(e.message || e);
+      chartMsg(/api ?key/i.test(m) ? 'API-Schlüssel ungültig – bitte in ⚙️ prüfen' :
+        /credits|limit/i.test(m) ? 'Tageslimit/Minutenlimit erreicht – gleich nochmal' :
+        /symbol|not found|plan/i.test(m) ? dataSymOf(sym) + ' nicht verfügbar – Daten-Symbol in ⚙️ ändern' :
+        'Keine Verbindung zu den Kursdaten', true);
+      applyMode();
+    }
+    schedulePoll();
+  }
+  function schedulePoll() {
+    clearTimeout(pollT);
+    const tfd = TFS.find(t => t[0] === S.tf);
+    pollT = setTimeout(() => { if (!document.hidden) loadCandles(); else schedulePoll(); }, tfd[2] * 1000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.candles && S.tdKey) loadCandles(); });
+
   // Start
   if (!DEFAULTS[S.sym]) S.sym = 'EURUSD';
-  $('sym').value = S.sym; renderFavs(); renderPresets(); refreshSymUI(); calc();
+  $('sym').value = S.sym; renderFavs(); renderPresets(); renderTf(); refreshSymUI(); calc(); loadCandles();
   if (Date.now() - (S.ratesAt || 0) > 6 * 3600e3) fetchRates(true);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
