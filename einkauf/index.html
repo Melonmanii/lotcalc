@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0f1419">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Einkauf">
+<title>Einkaufsliste</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #0f1419; --card: #182029; --card2: #1f2933; --line: #2a3541;
+    --text: #e6edf3; --muted: #8b98a5; --accent: #3ddc84; --accent-ink: #06291a;
+    --danger: #f2668b; --warn: #f5b942; --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding-top: env(safe-area-inset-top); overscroll-behavior-y: contain; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 10px 14px 190px; }
+
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0 8px; }
+  .top { display: flex; align-items: center; gap: 8px; }
+  .top h1 { font-size: 21px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .iconbtn { background: var(--card); border: 1px solid var(--line); width: 42px; height: 42px;
+    border-radius: 12px; font-size: 19px; flex: none; display: grid; place-items: center; }
+  .iconbtn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .progress { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .bar { flex: 1; height: 6px; background: var(--card2); border-radius: 99px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .3s; }
+
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; background: var(--card2); border: 1px solid var(--line); padding: 7px 12px;
+    border-radius: 999px; font-size: 14px; white-space: nowrap; }
+  .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .chip .n { opacity: .65; margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .lists { margin-top: 10px; }
+
+  .group { margin-top: 14px; }
+  .ghead { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .5px; margin: 0 4px 6px; }
+  .ghead .sp { flex: 1; }
+  .ghead button { background: none; border: 0; color: var(--muted); font-size: 13px; text-transform: none; letter-spacing: 0; padding: 4px 6px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+
+  .swipe { position: relative; background: var(--danger); }
+  .swipe + .swipe { border-top: 1px solid var(--line); }
+  .swipe::after { content: "Löschen"; position: absolute; right: 18px; top: 50%; transform: translateY(-50%);
+    color: #2b0712; font-weight: 700; font-size: 14px; }
+  .item { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 12px 8px 12px 14px;
+    background: var(--card); min-height: 56px; user-select: none; touch-action: pan-y; }
+  .item.anim { transition: transform .2s; }
+  .check { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 2px solid var(--muted);
+    display: grid; place-items: center; transition: .15s; }
+  .item.done .check { background: var(--accent); border-color: var(--accent); }
+  .item.done .check::after { content: ""; width: 7px; height: 12px; border: solid var(--accent-ink);
+    border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
+  .txt { flex: 1; min-width: 0; }
+  .name { font-size: 17px; overflow-wrap: anywhere; }
+  .qty { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 6px; background: var(--card2);
+    color: var(--accent); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; vertical-align: 1px; }
+  .note { font-size: 13px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .item.done .name { color: var(--muted); text-decoration: line-through; }
+  .item.done .qty { color: var(--muted); }
+  .edit { background: none; border: 0; color: var(--muted); width: 40px; height: 40px; border-radius: 10px; font-size: 17px; flex: none; }
+  .edit:active { background: var(--card2); }
+
+  .empty { text-align: center; color: var(--muted); padding: 48px 20px; }
+  .empty b { display: block; font-size: 44px; margin-bottom: 8px; }
+
+  .addbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: linear-gradient(transparent, var(--bg) 18px);
+    padding: 22px 0 calc(10px + env(safe-area-inset-bottom)); }
+  .addbar .in { max-width: 520px; margin: 0 auto; padding: 0 14px; }
+  .sugg { margin-bottom: 8px; min-height: 36px; }
+  .sugg .lbl { flex: none; align-self: center; font-size: 12px; color: var(--muted); margin-right: 2px; }
+  .addrow { display: flex; gap: 8px; }
+  input, select, textarea { width: 100%; background: var(--card2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 12px; padding: 13px 14px; font: inherit; font-size: 17px; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  textarea { min-height: 160px; resize: vertical; font-size: 16px; }
+  .addrow input { background: var(--card); }
+  .plus { flex: none; width: 52px; border-radius: 12px; border: 0; background: var(--accent); color: var(--accent-ink);
+    font-size: 28px; font-weight: 700; line-height: 1; }
+
+  .backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.55); opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .backdrop.show { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-width: 520px; margin: 0 auto;
+    background: var(--card); border: 1px solid var(--line); border-bottom: 0; border-radius: 20px 20px 0 0;
+    padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); transform: translateY(105%); transition: transform .25s;
+    max-height: 88vh; overflow-y: auto; }
+  .sheet.show { transform: none; }
+  .sheet .grab { width: 40px; height: 5px; border-radius: 9px; background: var(--line); margin: 0 auto 12px; }
+  .sheet h2 { font-size: 18px; margin: 0 0 14px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+  .btns { display: flex; gap: 10px; margin-top: 16px; }
+  .btn { flex: 1; padding: 13px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); font-weight: 600; }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.del { color: var(--danger); flex: 0 0 auto; padding: 13px 16px; }
+  .menu button { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: none;
+    border: 0; padding: 13px 6px; border-radius: 10px; font-size: 16px; }
+  .menu button:active { background: var(--card2); }
+  .menu button span { width: 26px; text-align: center; font-size: 19px; }
+  .menu button.red { color: var(--danger); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+  .hint { font-size: 13px; color: var(--muted); margin: -4px 0 12px; }
+
+  .toast { position: fixed; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom)); z-index: 30;
+    transform: translate(-50%, 20px); opacity: 0; pointer-events: none; transition: .2s;
+    background: #e6edf3; color: #0f1419; border-radius: 12px; padding: 10px 10px 10px 16px;
+    display: flex; align-items: center; gap: 12px; font-size: 15px; box-shadow: 0 8px 30px rgba(0,0,0,.4); max-width: calc(100% - 28px); }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  #toastMsg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast button { background: none; border: 0; color: #0b7a44; font-weight: 700; padding: 4px 6px; }
+  .toast button:empty { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="top">
+      <h1 id="title">Einkauf</h1>
+      <button class="iconbtn" id="wakeBtn" title="Bildschirm anlassen" aria-label="Bildschirm anlassen">☀︎</button>
+      <button class="iconbtn" id="menuBtn" title="Menü" aria-label="Menü">⋯</button>
+    </div>
+    <div class="chips lists" id="lists"></div>
+    <div class="progress"><div class="bar"><i id="bar"></i></div><span id="count"></span></div>
+  </header>
+  <main id="main"></main>
+</div>
+
+<div class="addbar">
+  <div class="in">
+    <div class="chips sugg" id="sugg"></div>
+    <form class="addrow" id="addForm" autocomplete="off">
+      <input id="addInput" placeholder="z. B. 2 Milch, 500g Hack …" enterkeyhint="done" autocapitalize="sentences">
+      <button class="plus" aria-label="Hinzufügen">+</button>
+    </form>
+  </div>
+</div>
+
+<div class="backdrop" id="backdrop"></div>
+<div class="sheet" id="sheet"><div class="grab"></div><div id="sheetBody"></div></div>
+<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastBtn"></button></div>
+<input type="file" id="fileIn" accept="application/json,.json" hidden>
+
+<script>
+'use strict';
+
+// ---------- Kategorien (Reihenfolge = Laufweg im Markt) ----------
+const CATS = [
+  { id: 'obst', name: 'Obst & Gemüse', icon: '🥦', kw: 'apfel äpfel banane birne traube trauben orange zitrone limette mandarine clementine kiwi mango ananas beere beeren erdbeere himbeere heidelbeere melone pfirsich nektarine pflaume kirsche avocado tomate tomaten gurke paprika salat rucola spinat karotte karotten möhre möhren kartoffel kartoffeln zwiebel zwiebeln knoblauch lauch porree zucchini aubergine brokkoli blumenkohl kohl champignon champignons pilze radieschen sellerie ingwer kräuter petersilie basilikum schnittlauch dill süßkartoffel kürbis obst gemüse spargel fenchel rote bete frühlingszwiebel lauchzwiebel feldsalat eisbergsalat' },
+  { id: 'brot', name: 'Brot & Backwaren', icon: '🥖', kw: 'brot brötchen semmel semmeln toast baguette croissant brezel brezeln laugen kuchen wrap wraps tortilla knäckebrot zwieback fladenbrot ciabatta muffin donut' },
+  { id: 'kuehl', name: 'Kühlregal', icon: '🧀', kw: 'milch joghurt jogurt quark käse butter sahne schmand frischkäse mozzarella feta gouda parmesan ei eier margarine pudding skyr kefir buttermilch creme fraiche crème fraîche hefe tofu aufstrich hummus schlagsahne kochsahne mascarpone ricotta grillkäse halloumi' },
+  { id: 'fleisch', name: 'Fleisch & Fisch', icon: '🥩', kw: 'fleisch hack hackfleisch rind rinder schwein hähnchen hühnchen huhn pute puten wurst würstchen salami schinken speck bacon steak schnitzel gulasch lachs thunfisch fisch garnelen shrimps aufschnitt leberkäse frikadellen bratwurst chicken filet geschnetzeltes wiener' },
+  { id: 'tk', name: 'Tiefkühl', icon: '🧊', kw: 'tk tiefkühl pizza eis pommes fischstäbchen rahmspinat eiswürfel kroketten' },
+  { id: 'vorrat', name: 'Vorrat & Süßes', icon: '🥫', kw: 'nudeln pasta spaghetti penne reis mehl zucker salz pfeffer gewürz gewürze öl olivenöl essig ketchup mayo mayonnaise senf soße sauce konserve bohnen linsen kichererbsen tomatenmark passata brühe müsli cornflakes haferflocken marmelade konfitüre honig nutella nüsse mandeln kaffee tee kakao backpulver vanillezucker schokolade chips kekse gummibärchen süßigkeiten snacks cracker popcorn riegel schoko erdnüsse oliven' },
+  { id: 'getraenke', name: 'Getränke', icon: '🥤', kw: 'wasser sprudel saft cola limo limonade bier wein sekt schorle eistee energy fanta sprite spezi sirup getränke radler mineralwasser apfelschorle' },
+  { id: 'drogerie', name: 'Drogerie', icon: '🧴', kw: 'shampoo duschgel seife zahnpasta zahnbürste deo creme windeln feuchttücher toilettenpapier klopapier taschentücher rasierer rasierklingen tampons binden sonnencreme pflaster watte wattestäbchen haargel spülung lotion zahnseide tabletten handcreme bodylotion' },
+  { id: 'haushalt', name: 'Haushalt', icon: '🧽', kw: 'spülmittel waschmittel weichspüler müllbeutel müllsäcke alufolie frischhaltefolie backpapier küchenrolle schwamm schwämme putzmittel reiniger spültabs glühbirne batterien kerzen servietten gefrierbeutel entkalker tücher geschirrtabs' },
+  { id: 'sonst', name: 'Sonstiges', icon: '🛒', kw: '' },
+];
+CATS.forEach(c => { c.words = c.kw ? c.kw.split(' ') : []; });
+const catById = id => CATS.find(c => c.id === id) || CATS[CATS.length - 1];
+
+// Längstes passendes Stichwort gewinnt (z. B. "Reis" schlägt "Eis", "Eistee" schlägt "Tee").
+// Kurze Wörter (≤ 3 Zeichen) zählen nur am Wortende, damit "Olivenöl" passt, "Eier" aber nicht zu "Ei-s" wird.
+function guessCat(name) {
+  const n = ' ' + name.toLowerCase() + ' ';
+  let best = 'sonst', len = 0;
+  for (const c of CATS) for (const w of c.words) {
+    if (w.length <= len) continue;
+    const hit = w.length <= 3 ? new RegExp(w + '[\\s\\-]').test(n) : n.includes(w);
+    if (hit) { best = c.id; len = w.length; }
+  }
+  return best;
+}
+
+// ---------- Menge erkennen: "3 Milch", "500g Hack", "Eier 10", "2x Butter" ----------
+const UNITS = 'x|×|stk\\.?|stück|g|gr|kg|ml|l|liter|pck\\.?|pack|packung(?:en)?|dosen?|fl\\.?|flaschen?|bund|becher|glas|gläser|kisten?|netz|beutel|rollen?|tüten?|scheiben?';
+const reFront = new RegExp('^(\\d+(?:[.,]\\d+)?)\\s*(' + UNITS + ')?\\s+(.+)$', 'i');
+const reBack = new RegExp('^(.+?)\\s+(\\d+(?:[.,]\\d+)?)\\s*(' + UNITS + ')?$', 'i');
+function fmtQty(num, unit) {
+  if (!unit || /^(x|×|stk\.?|stück)$/i.test(unit)) return num + '×';
+  return num + ' ' + unit;
+}
+function parseInput(raw) {
+  const s = raw.trim().replace(/\s+/g, ' ');
+  let m = s.match(reFront);
+  if (m) return { name: cap(m[3]), qty: fmtQty(m[1], m[2]) };
+  m = s.match(reBack);
+  if (m) return { name: cap(m[1]), qty: fmtQty(m[2], m[3]) };
+  return { name: cap(s), qty: '' };
+}
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const key = s => s.trim().toLowerCase();
+
+// ---------- Zustand ----------
+const STORE = 'einkauf-v1';
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+let S = load();
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.lists && s.lists.length) return s; } catch (e) {}
+  const id = uid();
+  return { lists: [{ id, name: 'Wocheneinkauf', items: [] }], current: id, history: {} };
+}
+function save() { localStorage.setItem(STORE, JSON.stringify(S)); }
+const cur = () => S.lists.find(l => l.id === S.current) || S.lists[0];
+
+function remember(name, cat) {
+  const k = key(name), h = S.history[k] || { name, cat, count: 0 };
+  h.name = name; h.cat = cat; h.count++; h.last = Date.now();
+  S.history[k] = h;
+}
+
+function addItem(raw) {
+  const p = parseInput(raw);
+  if (!p.name) return;
+  const list = cur(), k = key(p.name);
+  const ex = list.items.find(i => key(i.name) === k);
+  if (ex) {
+    if (ex.done) { ex.done = false; toast(`${ex.name} wieder auf der Liste`); }
+    else if (p.qty) {
+      const a = parseFloat(ex.qty), b = parseFloat(p.qty);
+      ex.qty = (/×$/.test(ex.qty || '1×') && /×$/.test(p.qty)) ? ((isNaN(a) ? 1 : a) + b) + '×' : p.qty;
+      toast(`${ex.name}: jetzt ${ex.qty}`);
+    } else toast(`${ex.name} steht schon drauf`);
+  }
+  const h = S.history[k];
+  const item = ex || { id: uid(), name: h ? h.name : p.name, qty: p.qty, cat: h ? h.cat : guessCat(p.name), note: '', done: false, ts: Date.now() };
+  if (!ex) list.items.push(item);
+  remember(item.name, item.cat);
+  save(); render();
+}
+
+// ---------- Rückgängig ----------
+let undoSnap = null;
+function snapshot() { undoSnap = JSON.stringify(S); }
+function undo() { if (!undoSnap) return; S = JSON.parse(undoSnap); undoSnap = null; save(); render(); hideToast(); }
+
+// ---------- Rendering ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function itemHTML(i) {
+  return `<div class="swipe"><div class="item${i.done ? ' done' : ''}" data-id="${i.id}">
+    <div class="check"></div>
+    <div class="txt"><div class="name">${i.qty ? `<span class="qty">${esc(i.qty)}</span>` : ''}${esc(i.name)}</div>
+    ${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}</div>
+    <button class="edit" data-edit="${i.id}" aria-label="Bearbeiten">✎</button></div></div>`;
+}
+
+function render() {
+  const list = cur();
+  $('title').textContent = list.name;
+  document.title = list.name + ' · Einkauf';
+
+  $('lists').innerHTML = S.lists.map(l => {
+    const open = l.items.filter(i => !i.done).length;
+    return `<button class="chip${l.id === list.id ? ' on' : ''}" data-list="${l.id}">${esc(l.name)}${open ? `<span class="n">${open}</span>` : ''}</button>`;
+  }).join('') + `<button class="chip" id="newList">＋ Liste</button>`;
+
+  const open = list.items.filter(i => !i.done), done = list.items.filter(i => i.done);
+  const total = list.items.length;
+  $('bar').style.width = total ? (done.length / total * 100) + '%' : '0';
+  $('count').textContent = total ? `${done.length} von ${total} im Wagen` : 'Noch nichts drauf';
+
+  let h = '';
+  if (!total) h = `<div class="empty"><b>🧺</b>Die Liste ist leer.<br>Unten eintippen, oder ein Vorschlag antippen.</div>`;
+  else if (!open.length) h = `<div class="empty"><b>🎉</b>Alles im Wagen!</div>`;
+  for (const c of CATS) {
+    const its = open.filter(i => i.cat === c.id).sort((a, b) => a.ts - b.ts);
+    if (!its.length) continue;
+    h += `<section class="group"><div class="ghead">${c.icon} ${c.name}<span class="sp"></span>${its.length}</div><div class="box">${its.map(itemHTML).join('')}</div></section>`;
+  }
+  if (done.length) {
+    done.sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+    h += `<section class="group"><div class="ghead">✓ Im Wagen · ${done.length}<span class="sp"></span><button id="clearDone">Abhaken entfernen</button></div><div class="box">${done.map(itemHTML).join('')}</div></section>`;
+  }
+  $('main').innerHTML = h;
+  renderSugg();
+}
+
+function renderSugg() {
+  const q = key($('addInput').value), list = cur();
+  const onList = new Set(list.items.filter(i => !i.done).map(i => key(i.name)));
+  let hs = Object.values(S.history).filter(h => !onList.has(key(h.name)));
+  if (q) {
+    const name = key(parseInput(q).name);
+    hs = hs.filter(h => key(h.name).includes(name)).sort((a, b) => (key(b.name).startsWith(name) - key(a.name).startsWith(name)) || b.count - a.count);
+  } else hs.sort((a, b) => b.count - a.count || b.last - a.last);
+  hs = hs.slice(0, 15);
+  $('sugg').innerHTML = hs.length
+    ? (q ? '' : '<span class="lbl">Oft:</span>') + hs.map(h => `<button class="chip" data-sugg="${esc(h.name)}">${catById(h.cat).icon} ${esc(h.name)}</button>`).join('')
+    : '';
+}
+
+// ---------- Eingabe ----------
+$('addForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('addInput').value;
+  if (!v.trim()) return;
+  addItem(v);
+  $('addInput').value = '';
+  renderSugg();
+});
+$('addInput').addEventListener('input', renderSugg);
+$('sugg').addEventListener('click', e => {
+  const b = e.target.closest('[data-sugg]'); if (!b) return;
+  const p = parseInput($('addInput').value);
+  addItem((p.qty && key(b.dataset.sugg).includes(key(p.name)) ? p.qty.replace('×', '') + ' ' : '') + b.dataset.sugg);
+  $('addInput').value = '';
+  renderSugg();
+});
+
+$('lists').addEventListener('click', e => {
+  const b = e.target.closest('[data-list]');
+  if (b) { S.current = b.dataset.list; save(); render(); window.scrollTo(0, 0); return; }
+  if (e.target.closest('#newList')) promptSheet('Neue Liste', '', 'z. B. Baumarkt, Drogerie …', name => {
+    const id = uid(); S.lists.push({ id, name, items: [] }); S.current = id; save(); render();
+  });
+});
+
+// Antippen = abhaken, Wischen nach links = löschen
+const main = $('main');
+let sw = null;
+main.addEventListener('click', e => {
+  if (e.target.id === 'clearDone') {
+    snapshot();
+    const list = cur(), n = list.items.filter(i => i.done).length;
+    list.items = list.items.filter(i => !i.done); save(); render();
+    return toast(`${n} entfernt`, 'Rückgängig', undo);
+  }
+  const ed = e.target.closest('[data-edit]');
+  if (ed) return editSheet(ed.dataset.edit);
+  const it = e.target.closest('.item');
+  if (!it || (sw && sw.moved)) return;
+  const i = cur().items.find(x => x.id === it.dataset.id); if (!i) return;
+  i.done = !i.done; i.doneAt = Date.now();
+  if (navigator.vibrate) navigator.vibrate(12);
+  save(); render();
+});
+main.addEventListener('touchstart', e => {
+  const it = e.target.closest('.item'); if (!it || e.target.closest('.edit')) return;
+  const t = e.touches[0]; sw = { el: it, x: t.clientX, y: t.clientY, dx: 0, moved: false, lock: null };
+}, { passive: true });
+main.addEventListener('touchmove', e => {
+  if (!sw) return;
+  const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+  if (sw.lock === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) sw.lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+  if (sw.lock !== 'x') return;
+  sw.moved = true; sw.dx = Math.min(0, dx);
+  sw.el.style.transform = `translateX(${sw.dx}px)`;
+}, { passive: true });
+main.addEventListener('touchend', () => {
+  if (!sw) return;
+  const s = sw;
+  if (s.moved && s.dx < -s.el.offsetWidth * 0.35) {
+    s.el.classList.add('anim'); s.el.style.transform = 'translateX(-100%)';
+    setTimeout(() => removeItem(s.el.dataset.id), 180);
+  } else if (s.moved) {
+    s.el.classList.add('anim'); s.el.style.transform = '';
+  }
+  setTimeout(() => { sw = null; }, 0);
+});
+
+function removeItem(id) {
+  snapshot();
+  const list = cur(), i = list.items.find(x => x.id === id);
+  list.items = list.items.filter(x => x.id !== id);
+  save(); render();
+  if (i) toast(`${i.name} gelöscht`, 'Rückgängig', undo);
+}
+
+// ---------- Sheets ----------
+function openSheet(html) {
+  $('sheetBody').innerHTML = html;
+  $('backdrop').classList.add('show'); $('sheet').classList.add('show');
+}
+function closeSheet() { $('backdrop').classList.remove('show'); $('sheet').classList.remove('show'); document.activeElement && document.activeElement.blur(); }
+$('backdrop').addEventListener('click', closeSheet);
+
+function promptSheet(title, value, ph, cb) {
+  openSheet(`<h2>${esc(title)}</h2><form id="pf"><input id="pv" value="${esc(value)}" placeholder="${esc(ph)}">
+    <div class="btns"><button type="button" class="btn" id="pc">Abbrechen</button><button class="btn pri">OK</button></div></form>`);
+  setTimeout(() => $('pv').focus(), 250);
+  $('pc').onclick = closeSheet;
+  $('pf').onsubmit = e => { e.preventDefault(); const v = $('pv').value.trim(); if (!v) return; closeSheet(); cb(v); };
+}
+
+function editSheet(id) {
+  const i = cur().items.find(x => x.id === id); if (!i) return;
+  openSheet(`<h2>Artikel bearbeiten</h2><form id="ef">
+    <div class="field"><label>Name</label><input id="en" value="${esc(i.name)}"></div>
+    <div class="row2"><div class="field"><label>Menge</label><input id="eq" value="${esc(i.qty)}" placeholder="z. B. 2× / 500 g"></div>
+    <div class="field"><label>Kategorie</label><select id="ec">${CATS.map(c => `<option value="${c.id}"${c.id === i.cat ? ' selected' : ''}>${c.icon} ${c.name}</option>`).join('')}</select></div></div>
+    <div class="field"><label>Notiz</label><input id="eo" value="${esc(i.note || '')}" placeholder="z. B. Bio, die rote Marke …"></div>
+    ${S.lists.length > 1 ? `<div class="field"><label>Liste</label><select id="el">${S.lists.map(l => `<option value="${l.id}"${l.id === S.current ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>` : ''}
+    <div class="btns"><button type="button" class="btn del" id="ed">🗑</button><button type="button" class="btn" id="ex">Abbrechen</button><button class="btn pri">Speichern</button></div></form>`);
+  $('ex').onclick = closeSheet;
+  $('ed').onclick = () => { closeSheet(); removeItem(id); };
+  $('ef').onsubmit = e => {
+    e.preventDefault();
+    const name = cap($('en').value.trim()); if (!name) return;
+    i.name = name; i.qty = $('eq').value.trim(); i.cat = $('ec').value; i.note = $('eo').value.trim();
+    // Kategorie für die Zukunft merken
+    const h = S.history[key(name)]; if (h) { h.cat = i.cat; h.name = name; } else remember(name, i.cat);
+    const target = $('el') && $('el').value;
+    if (target && target !== S.current) {
+      const from = cur(); from.items = from.items.filter(x => x.id !== id);
+      S.lists.find(l => l.id === target).items.push(i);
+      toast(`Verschoben nach „${S.lists.find(l => l.id === target).name}“`);
+    }
+    save(); closeSheet(); render();
+  };
+}
+
+$('menuBtn').addEventListener('click', () => {
+  const list = cur();
+  openSheet(`<h2>${esc(list.name)}</h2><div class="menu">
+    <button data-a="share"><span>📤</span>Liste teilen (WhatsApp & Co.)</button>
+    <button data-a="paste"><span>📋</span>Mehrere Artikel einfügen</button>
+    <button data-a="uncheck"><span>↺</span>Alle Haken zurücksetzen</button>
+    <hr>
+    <button data-a="rename"><span>✎</span>Liste umbenennen</button>
+    <button data-a="clear" class="red"><span>🧹</span>Liste leeren</button>
+    ${S.lists.length > 1 ? '<button data-a="delete" class="red"><span>🗑</span>Liste löschen</button>' : ''}
+    <hr>
+    <button data-a="export"><span>💾</span>Sicherung herunterladen</button>
+    <button data-a="import"><span>📂</span>Sicherung laden</button>
+    <button data-a="forget"><span>🧠</span>Vorschläge zurücksetzen</button>
+  </div>`);
+  $('sheetBody').querySelector('.menu').onclick = e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    menuAction(b.dataset.a);
+  };
+});
+
+function listText(list) {
+  let t = `🛒 ${list.name}\n`;
+  for (const c of CATS) {
+    const its = list.items.filter(i => !i.done && i.cat === c.id);
+    if (!its.length) continue;
+    t += `\n${c.icon} ${c.name}\n` + its.map(i => `• ${i.qty ? i.qty + ' ' : ''}${i.name}${i.note ? ' (' + i.note + ')' : ''}`).join('\n') + '\n';
+  }
+  return t.trim();
+}
+
+async function menuAction(a) {
+  const list = cur();
+  if (a === 'share') {
+    closeSheet();
+    const text = listText(list);
+    if (!list.items.some(i => !i.done)) return toast('Nichts zu teilen');
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else { await navigator.clipboard.writeText(text); toast('In die Zwischenablage kopiert'); }
+    } catch (e) { if (e.name !== 'AbortError') { try { await navigator.clipboard.writeText(text); toast('In die Zwischenablage kopiert'); } catch (_) { toast('Teilen nicht möglich'); } } }
+  } else if (a === 'paste') {
+    openSheet(`<h2>Mehrere Artikel einfügen</h2><p class="hint">Ein Artikel pro Zeile, oder eine geteilte Liste aus WhatsApp einfügen.</p>
+      <textarea id="pt" placeholder="2 Milch&#10;Brot&#10;500g Hack"></textarea>
+      <div class="btns"><button class="btn" id="pc">Abbrechen</button><button class="btn pri" id="po">Hinzufügen</button></div>`);
+    $('pc').onclick = closeSheet;
+    $('po').onclick = () => {
+      let lines = $('pt').value.split('\n').map(s => s.trim()).filter(Boolean);
+      const bullet = /^([•\-*–☐□▢✓✔]|\d+\.)\s*/;
+      if (lines.some(l => bullet.test(l))) lines = lines.filter(l => bullet.test(l));
+      lines = lines.map(l => l.replace(bullet, '').replace(/\s*\(([^)]*)\)\s*$/, '')).filter(Boolean);
+      lines.forEach(addItem);
+      closeSheet();
+      if (lines.length) toast(`${lines.length} Artikel hinzugefügt`);
+    };
+    setTimeout(() => $('pt').focus(), 250);
+  } else if (a === 'uncheck') {
+    list.items.forEach(i => { i.done = false; }); save(); render(); closeSheet();
+  } else if (a === 'rename') {
+    promptSheet('Liste umbenennen', list.name, '', v => { list.name = v; save(); render(); });
+  } else if (a === 'clear') {
+    snapshot(); list.items = []; save(); render(); closeSheet();
+    toast('Liste geleert', 'Rückgängig', undo);
+  } else if (a === 'delete') {
+    snapshot(); S.lists = S.lists.filter(l => l.id !== list.id); S.current = S.lists[0].id; save(); render(); closeSheet();
+    toast(`„${list.name}“ gelöscht`, 'Rückgängig', undo);
+  } else if (a === 'export') {
+    const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
+    const el = document.createElement('a');
+    el.href = URL.createObjectURL(blob); el.download = `einkauf-${new Date().toISOString().slice(0, 10)}.json`;
+    el.click(); setTimeout(() => URL.revokeObjectURL(el.href), 1000); closeSheet();
+  } else if (a === 'import') {
+    closeSheet(); $('fileIn').click();
+  } else if (a === 'forget') {
+    snapshot(); S.history = {}; save(); render(); closeSheet();
+    toast('Vorschläge gelöscht', 'Rückgängig', undo);
+  }
+}
+$('fileIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!d.lists || !d.lists.length) throw 0;
+    snapshot(); S = { lists: d.lists, current: d.current || d.lists[0].id, history: d.history || {} };
+    save(); render(); toast('Sicherung geladen', 'Rückgängig', undo);
+  } catch (_) { toast('Datei nicht lesbar'); }
+});
+
+// ---------- Toast ----------
+let toastT;
+function toast(msg, btn = '', fn = null) {
+  $('toastMsg').textContent = msg; $('toastBtn').textContent = btn; $('toastBtn').onclick = fn;
+  $('toast').classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(hideToast, btn ? 5000 : 2200);
+}
+function hideToast() { $('toast').classList.remove('show'); }
+
+// ---------- Bildschirm anlassen (im Laden praktisch) ----------
+let wake = null, wantWake = false;
+async function setWake(on) {
+  wantWake = on;
+  try {
+    if (on) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    else if (wake) { await wake.release(); wake = null; }
+  } catch (_) { if (on) { wantWake = false; toast('Bildschirm-Sperre lässt sich hier nicht verhindern'); } }
+  $('wakeBtn').classList.toggle('on', wantWake);
+}
+$('wakeBtn').addEventListener('click', () => {
+  if (!('wakeLock' in navigator)) return toast('Wird von diesem Browser nicht unterstützt');
+  setWake(!wantWake).then(() => wantWake && toast('Bildschirm bleibt an'));
+});
+document.addEventListener('visibilitychange', () => { if (wantWake && !wake && document.visibilityState === 'visible') setWake(true); });
+
+// Änderungen aus einem anderen Tab übernehmen
+window.addEventListener('storage', e => { if (e.key === STORE) { S = load(); render(); } });
+
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>

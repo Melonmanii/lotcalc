@@ -11,3 +11,14 @@ Lot Size Calculator für MetaTrader 5 (Konto in USD) als installierbare Web-App 
 Lightweight Charts™ © TradingView, Inc. – Apache License 2.0 (siehe `lib/LICENSE-lightweight-charts.txt`).
 
 Live: https://melonmanii.github.io/lotcalc/
+
+## Einkaufsliste (`einkauf/`)
+
+Einkaufsliste als eigene PWA: https://melonmanii.github.io/lotcalc/einkauf/
+
+- Mengen werden erkannt („2 Milch“, „500g Hack“, „Eier 10“), doppelte Einträge zusammengezählt
+- Automatische Sortierung nach Laufweg im Markt; korrigierte Kategorien werden gemerkt
+- Vorschläge aus dem, was oft gekauft wird; mehrere Listen (z. B. Baumarkt)
+- Antippen = abhaken, nach links wischen = löschen, mit Rückgängig
+- Teilen als Text (WhatsApp) und geteilte Listen wieder einfügen; Bildschirm anlassen beim Einkaufen
+- Alles lokal im Browser gespeichert, offline nutzbar, Sicherung als JSON
