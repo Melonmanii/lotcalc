@@ -29,6 +29,14 @@
   .top h1 { font-size: 21px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .iconbtn { background: var(--card); border: 1px solid var(--line); width: 42px; height: 42px;
     border-radius: 12px; font-size: 19px; flex: none; display: grid; place-items: center; }
+  .iconbtn.sync { position: relative; font-size: 18px; }
+  .iconbtn.sync i { position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--card); display: none; }
+  .iconbtn.sync[data-state="ok"] i { display: block; background: var(--accent); }
+  .iconbtn.sync[data-state="wait"] i, .iconbtn.sync[data-state="offline"] i { display: block; background: var(--warn); }
+  .iconbtn.sync[data-state="error"] i { display: block; background: var(--danger); }
+  .code { font: 700 34px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 6px; text-align: center;
+    padding: 16px; border-radius: 14px; background: var(--card2); border: 1px dashed var(--line); color: var(--accent); margin-bottom: 10px; user-select: all; }
+  .btn:disabled { opacity: .6; }
   .iconbtn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .progress { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--muted); }
   .bar { flex: 1; height: 6px; background: var(--card2); border-radius: 99px; overflow: hidden; }
@@ -127,6 +135,7 @@
   <header>
     <div class="top">
       <h1 id="title">Einkauf</h1>
+      <button class="iconbtn sync" id="syncBtn" data-state="off" title="Gemeinsam einkaufen" aria-label="Gemeinsam einkaufen">👨‍👩‍👧<i></i></button>
       <button class="iconbtn" id="wakeBtn" title="Bildschirm anlassen" aria-label="Bildschirm anlassen">☀︎</button>
       <button class="iconbtn" id="menuBtn" title="Menü" aria-label="Menü">⋯</button>
     </div>
@@ -204,14 +213,19 @@ const key = s => s.trim().toLowerCase();
 
 // ---------- Zustand ----------
 const STORE = 'einkauf-v1';
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+// UUIDs, damit dieselben IDs auch in der Datenbank gelten
+const uid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 let S = load();
 function load() {
   try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.lists && s.lists.length) return s; } catch (e) {}
   const id = uid();
   return { lists: [{ id, name: 'Wocheneinkauf', items: [] }], current: id, history: {} };
 }
-function save() { localStorage.setItem(STORE, JSON.stringify(S)); }
+function save() {
+  localStorage.setItem(STORE, JSON.stringify(S));
+  if (typeof onLocalChange === 'function') onLocalChange();   // Familien-Abgleich (sync.js)
+}
 const cur = () => S.lists.find(l => l.id === S.current) || S.lists[0];
 
 function remember(name, cat) {
@@ -425,6 +439,7 @@ function editSheet(id) {
 $('menuBtn').addEventListener('click', () => {
   const list = cur();
   openSheet(`<h2>${esc(list.name)}</h2><div class="menu">
+    <button data-a="family"><span>👨‍👩‍👧</span>Gemeinsam einkaufen (Familie)</button>
     <button data-a="share"><span>📤</span>Liste teilen (WhatsApp & Co.)</button>
     <button data-a="paste"><span>📋</span>Mehrere Artikel einfügen</button>
     <button data-a="uncheck"><span>↺</span>Alle Haken zurücksetzen</button>
@@ -455,6 +470,7 @@ function listText(list) {
 
 async function menuAction(a) {
   const list = cur();
+  if (a === 'family') return familySheet();
   if (a === 'share') {
     closeSheet();
     const text = listText(list);
@@ -505,7 +521,10 @@ $('fileIn').addEventListener('change', async e => {
   try {
     const d = JSON.parse(await f.text());
     if (!d.lists || !d.lists.length) throw 0;
-    snapshot(); S = { lists: d.lists, current: d.current || d.lists[0].id, history: d.history || {} };
+    // neue IDs vergeben, damit sich nichts mit vorhandenen Einträgen überschneidet
+    const idx = Math.max(0, d.lists.findIndex(l => l.id === d.current));
+    d.lists.forEach(l => { l.id = uid(); (l.items || (l.items = [])).forEach(i => { i.id = uid(); }); });
+    snapshot(); S = { lists: d.lists, current: d.lists[idx].id, history: d.history || {} };
     save(); render(); toast('Sicherung geladen', 'Rückgängig', undo);
   } catch (_) { toast('Datei nicht lesbar'); }
 });
@@ -541,5 +560,7 @@ window.addEventListener('storage', e => { if (e.key === STORE) { S = load(); ren
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
+<script src="lib/supabase.js"></script>
+<script src="sync.js"></script>
 </body>
 </html>

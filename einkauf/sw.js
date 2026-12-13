@@ -1,5 +1,5 @@
-const CACHE = 'einkauf-v1';
-const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = 'einkauf-v2';
+const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './sync.js', './lib/supabase.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

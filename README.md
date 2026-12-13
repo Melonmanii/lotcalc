@@ -22,3 +22,7 @@ Einkaufsliste als eigene PWA: https://melonmanii.github.io/lotcalc/einkauf/
 - Antippen = abhaken, nach links wischen = löschen, mit Rückgängig
 - Teilen als Text (WhatsApp) und geteilte Listen wieder einfügen; Bildschirm anlassen beim Einkaufen
 - Alles lokal im Browser gespeichert, offline nutzbar, Sicherung als JSON
+- Gemeinsam einkaufen: Familie anlegen oder per Code/Link beitreten, Live-Abgleich über Supabase
+  (Schema: `einkauf/supabase.sql`, Logik: `einkauf/sync.js`), Änderungen offline werden nachgesendet
+
+supabase-js © Supabase – MIT License (siehe `einkauf/lib/LICENSE-supabase-js.txt`).
